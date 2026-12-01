@@ -12,6 +12,8 @@ window.UI = {
     x: 'M5 5l14 14M19 5L5 19',
     splitRight: 'M3 4h18v16H3zM12 4v16',
     splitDown: 'M3 4h18v16H3zM3 12h18',
+    zoom: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    side: 'M3 4h18v16H3zM9 4v16',
     gear: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',
     folder: 'M3 6h7l2 2h9v11H3z',
     back: 'M15 4l-8 8 8 8',

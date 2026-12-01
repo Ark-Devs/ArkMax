@@ -96,7 +96,8 @@ kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid 
 
 .xterm .xterm-viewport { background: transparent !important; }
 .xterm .xterm-viewport::-webkit-scrollbar { width: 8px; }
-.xterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line); }
+.xterm .xterm-viewport::-webkit-scrollbar-thumb { background: transparent; }
+.xterm:hover .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line); } /* scrollbars only while hovering */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--line); }
 ::-webkit-scrollbar-track { background: transparent; }

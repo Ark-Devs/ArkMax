@@ -23,8 +23,7 @@ const store = {
 
 // ======================= workspaces =======================
 function newWorkspace(opts) {
-  const ws = { id: ++wsCounter, custom: '', el: el('div', 'ws'), dir: 'row', panes: [], launchCwd: (opts && opts.cwd) || focusedPane?.cwd || store.get('lastCwd', host.home) };
-  $('#main').appendChild(ws.el);
+  const ws = makeWs('', (opts && opts.cwd) || focusedPane?.cwd || store.get('lastCwd', host.home));
   workspaces.push(ws);
   selectWs(ws);
   if (opts && opts.agent) addPane(ws, opts);
@@ -68,12 +67,49 @@ function selectWs(ws) {
   renderTabs();
 }
 
-// ponytail: one split direction per workspace (flat flex); nested split trees if mixed layouts are wanted
-function split(dir) {
-  if (!activeWs || !activeWs.panes.length) return;
-  activeWs.dir = dir;
-  activeWs.el.style.flexDirection = dir;
+// A workspace = an auto-tiling grid of panes (+ a launcher overlay while picking an agent).
+function makeWs(custom, launchCwd) {
+  const ws = { id: ++wsCounter, custom: custom || '', el: el('div', 'ws'), grid: el('div', 'grid'), panes: [], zoom: null, launchCwd };
+  ws.el.append(ws.grid);
+  $('#main').appendChild(ws.el);
+  return ws;
+}
+
+// Grid: rows of equal panes, columns = ceil(sqrt(n)), the last row stretches to full width.
+//   1 [  ]   2 [][]   3 [][] / [  ]   4 [][] / [][]   5 [][][] / [][]   7 [][][] / [][][] / [    ]
+function layoutWs(ws) {
+  if (ws.zoom && !ws.panes.includes(ws.zoom)) ws.zoom = null;
+  const shown = ws.zoom ? [ws.zoom] : ws.panes;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(shown.length)));
+  const rows = [];
+  for (let i = 0; i < shown.length; i += cols) {
+    const row = el('div', 'grow-row');
+    row.append(...shown.slice(i, i + cols).map((p) => p.el));
+    rows.push(row);
+  }
+  const stash = el('div', 'stash'); // zoomed-out panes stay alive, just hidden
+  stash.append(...ws.panes.filter((p) => !shown.includes(p)).map((p) => p.el));
+  ws.grid.replaceChildren(...rows, stash);
+  ws.el.classList.toggle('zoomed', !!ws.zoom);
+  requestAnimationFrame(() => {
+    for (const p of shown) { if (!p.remote) try { p.fit.fit(); } catch { /* hidden */ } p.term.refresh(0, p.term.rows - 1); }
+    if (focusedPane && shown.includes(focusedPane) && ws === activeWs) focusedPane.term.focus();
+  });
+  for (const p of ws.panes) renderPaneHead(p);
+}
+
+function addPaneToActive() {
+  if (!activeWs || !activeWs.panes.length) return newWorkspace();
+  activeWs.zoom = null;
+  layoutWs(activeWs);
   showLauncher(activeWs, true);
+}
+
+function toggleZoom(p) {
+  if (!p) return;
+  p.ws.zoom = p.ws.zoom ? null : p;
+  layoutWs(p.ws);
+  renderCrumb();
 }
 
 const wsAgent = (ws) => agentById(ws.panes[0]?.agent || 'shell');
@@ -171,7 +207,7 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
   const ph = el('div', 'ph');
   const tb = el('div', 'tb');
   box.append(ph, tb);
-  ws.el.appendChild(box);
+  ws.grid.appendChild(box); // layoutWs() moves it into its grid row once the pane exists
   const cs = getComputedStyle(document.documentElement);
   const term = new Terminal({
     fontFamily: cs.getPropertyValue('--font-mono'),
@@ -230,7 +266,9 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
   box.addEventListener('contextmenu', (e) => { e.preventDefault(); copyOrPaste(pane); });
   term.textarea.addEventListener('keydown', () => releaseRemote(pane));
 
-  ws.el.style.flexDirection = ws.dir;
+  ws.zoom = null;
+  layoutWs(ws);
+  ph.addEventListener('dblclick', () => toggleZoom(pane));
   setCwd(pane, r.cwd);
   renderPaneHead(pane);
   focusPane(pane);
@@ -258,6 +296,7 @@ function renderPaneHead(p) {
   p.ph.replaceChildren(el('span', 'sq'), el('span', null, '[' + String(p.ptyId).padStart(2, '0') + '] ' + a.name),
     el('span', 'pp', '· ' + UI.shortPath(p.cwd, host.home) + (p.branch ? '  ⎇ ' + p.branch : '')));
   if (p.remote) p.ph.append(el('span', 'phone', 'phone view ' + p.remote.cols + '×' + p.remote.rows + ' · click to take back'));
+  else if (p.ws.zoom === p && p.ws.panes.length > 1) p.ph.append(el('span', 'phone', 'zoom · ' + p.ws.panes.length + ' panes · ctrl+shift+enter'));
   p.el.classList.toggle('input', p.status === 'input');
   p.el.classList.toggle('remote', !!p.remote);
 }
@@ -306,6 +345,7 @@ window.pty.onExit((id) => {
   p.el.remove();
   const ws = p.ws;
   ws.panes = ws.panes.filter((x) => x !== p);
+  if (ws.panes.length) layoutWs(ws); // re-tile the remaining panes
   if (!ws.panes.length && !ws.launcher) closeWorkspace(ws);
   else if (focusedPane === p && ws.panes[0]) { focusPane(ws.panes[0]); ws.panes[0].term.focus(); }
   renderTabs();
@@ -480,7 +520,9 @@ setInterval(renderRemote, 15000);
 // ======================= keys =======================
 const SHORTCUTS = [
   ['New workspace (agent launcher)', 'Ctrl Shift T'],
-  ['Split right / down', 'Ctrl Shift D / E'],
+  ['Add pane (auto grid)', 'Ctrl Shift D'],
+  ['Zoom pane / back to grid', 'Ctrl Shift Enter'],
+  ['Pin or auto-hide sidebar', 'Ctrl Shift B'],
   ['Close pane', 'Ctrl Shift W'],
   ['Close workspace (all its agents)', 'Ctrl Shift X'],
   ['Next / previous workspace', 'Ctrl Shift ] / ['],
@@ -518,8 +560,9 @@ function keyHandler(e) {
   if (!e.ctrlKey || !e.shiftKey) return true;
   const k = e.key.toUpperCase();
   if (k === 'T') newWorkspace();
-  else if (k === 'D') split('row');
-  else if (k === 'E') split('column');
+  else if (k === 'D' || k === 'E') addPaneToActive();
+  else if (k === 'ENTER') toggleZoom(p);
+  else if (k === 'B') toggleSidebar();
   else if (k === 'W') focusedPane && closePane(focusedPane);
   else if (k === 'X') activeWs && closeGroup(activeWs);
   else if (k === 'C') p && copySel(p);
@@ -541,12 +584,38 @@ function cycle(n) {
 
 $('#newTab').append(UI.icon('plus'));
 $('#splitR').append(UI.icon('splitRight'));
-$('#splitD').append(UI.icon('splitDown'));
+$('#splitD').append(UI.icon('zoom'));
 $('#settingsBtn').append(UI.icon('gear'));
 $('#newTab').onclick = () => newWorkspace();
 $('#emptyNew').onclick = () => newWorkspace();
-$('#splitR').onclick = () => split('row');
-$('#splitD').onclick = () => split('column');
+$('#splitR').onclick = () => addPaneToActive();
+$('#splitD').onclick = () => toggleZoom(focusedPane);
+
+// ---------- sidebar: pinned, or auto-hide that slides in when the mouse touches the left edge ----------
+function applySidebar() {
+  const auto = store.get('sidebar', 'pinned') === 'auto';
+  document.body.classList.toggle('autohide', auto);
+  document.body.classList.remove('peek');
+  $('#sideBtn').replaceChildren(UI.icon('side'));
+  $('#sideBtn').title = (auto ? 'Pin sidebar' : 'Auto-hide sidebar') + '  Ctrl+Shift+B';
+  $('#sideBtn').classList.toggle('on', auto);
+  requestAnimationFrame(() => activeWs && layoutWs(activeWs)); // panes get the freed width
+}
+function toggleSidebar() {
+  store.set('sidebar', store.get('sidebar', 'pinned') === 'auto' ? 'pinned' : 'auto');
+  applySidebar();
+}
+let peekTimer = null;
+const peek = (on) => {
+  clearTimeout(peekTimer);
+  if (on) document.body.classList.add('peek');
+  else peekTimer = setTimeout(() => document.body.classList.remove('peek'), 280);
+};
+$('#edge').addEventListener('mouseenter', () => peek(true));
+$('#side').addEventListener('mouseenter', () => { if (document.body.classList.contains('autohide')) peek(true); });
+$('#side').addEventListener('mouseleave', () => { if (document.body.classList.contains('autohide')) peek(false); });
+$('#sideBtn').onclick = toggleSidebar;
+applySidebar();
 $('#settingsBtn').onclick = () => openSettings();
 $('#remote').onclick = () => openSettings('pairing');
 
@@ -801,7 +870,6 @@ function snapshotState() {
     active: Math.max(0, workspaces.indexOf(activeWs)),
     workspaces: workspaces.filter((ws) => ws.panes.length).map((ws) => ({
       custom: ws.custom,
-      dir: ws.dir,
       panes: ws.panes.map((p) => {
         let scroll = '';
         try { scroll = p.ser.serialize({ scrollback: SAVE_SCROLLBACK }).slice(-200000); } catch { /* disposed */ }
@@ -822,9 +890,7 @@ window.addEventListener('beforeunload', () => { if (!restoring) window.pty.saveS
 async function restoreState(st) {
   restoring = true;
   for (const w of st.workspaces) {
-    const ws = { id: ++wsCounter, custom: w.custom || '', el: el('div', 'ws'), dir: w.dir || 'row', panes: [], launchCwd: host.home };
-    ws.el.style.flexDirection = ws.dir;
-    $('#main').appendChild(ws.el);
+    const ws = makeWs(w.custom, host.home);
     workspaces.push(ws);
     for (const p of w.panes) {
       // Claude: reopen the exact chat by id, or its latest one in that folder; Codex: its last session

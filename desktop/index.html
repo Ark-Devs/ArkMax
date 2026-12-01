@@ -59,8 +59,20 @@
   #crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; overflow: hidden; white-space: nowrap; }
   #crumb .p { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
   #main { flex: 1; position: relative; min-height: 0; }
-  .ws { position: absolute; inset: 0; display: none; gap: 1px; background: var(--line); }
-  .ws.active { display: flex; }
+  .ws { position: absolute; inset: 0; display: none; }
+  .ws.active { display: block; }
+  .ws .grid { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1px; background: var(--line); }
+  .ws .grow-row { flex: 1; display: flex; gap: 1px; min-height: 0; }
+  .ws .stash { display: none; }
+
+  /* sidebar auto-hide: tucked away, slides over the panes when the mouse touches the left edge */
+  #edge { position: fixed; left: 0; top: 0; bottom: 0; width: 6px; z-index: 14; display: none; }
+  body.autohide #edge { display: block; }
+  body.autohide #app { grid-template-columns: 1fr; } /* the sidebar is out of the flow, the stage takes the whole row */
+  body.autohide #side { position: fixed; left: 0; top: 0; bottom: 0; width: 284px; z-index: 15; transform: translateX(-100%);
+    transition: transform .18s var(--ease); border-right: 1px solid var(--fg); }
+  body.autohide.peek #side { transform: none; }
+  #sideBtn.on { color: var(--fg); border-color: var(--faint); }
   .pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
   .pane .ph { height: 24px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
   .pane .ph .sq { width: 8px; height: 8px; background: var(--c); opacity: .4; }
@@ -142,6 +154,7 @@
 </style>
 </head>
 <body>
+<div id="edge"></div>
 <div id="app">
   <aside id="side" class="scan">
     <div class="brand drag"><img class="logo" src="shared/logo.svg" alt=""><b>ARKMAX</b><span class="slash">/</span><span class="micro">win</span><span class="micro rev" id="rev"></span></div>
@@ -155,9 +168,10 @@
   </aside>
   <section id="stage">
     <div id="top" class="drag">
+      <button class="icon-btn" id="sideBtn"></button>
       <div id="crumb"></div>
-      <button class="icon-btn" id="splitR" title="Split right  Ctrl+Shift+D"></button>
-      <button class="icon-btn" id="splitD" title="Split down  Ctrl+Shift+E"></button>
+      <button class="icon-btn" id="splitR" title="Add pane (auto grid)  Ctrl+Shift+D"></button>
+      <button class="icon-btn" id="splitD" title="Zoom pane / back to grid  Ctrl+Shift+Enter"></button>
     </div>
     <div id="main">
       <div id="empty"><h2 class="display">No<br>workspaces</h2><div><button class="btn solid" id="emptyNew">New workspace <kbd>Ctrl Shift T</kbd></button></div></div>

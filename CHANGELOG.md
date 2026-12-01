@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-12-01)
+
+- Auto-tiling grid: 1 `[ ]`, 2 `[][]`, 3 `[][]/[  ]`, 4 `[][]/[][]`, then 3 per row; the last row stretches.
+  Replaces the single-direction split that squeezed panes into thin columns.
+- Zoom a pane to full size and back: Ctrl+Shift+Enter or double-click its header.
+- Sidebar pinned or auto-hide (slides in when the mouse touches the left edge): top-bar button or Ctrl+Shift+B, remembered.
+- Terminal scrollbars only show while hovering.
+
 ## 0.3.0 (2026-12-01)
 
 First release under the ArkMax name (previously a cmux-for-Windows prototype).

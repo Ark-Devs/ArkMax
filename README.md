@@ -4,7 +4,7 @@ A Windows terminal for AI coding agents, plus **ArkMax Remote** for Android. Ins
 [cmux](https://cmux.com) (macOS, GPL): an agent launcher, vertical workspaces with live agent status, split panes, saved
 sessions, and a phone remote paired by QR code.
 
-Version: **0.3.0** (see [CHANGELOG.md](CHANGELOG.md)).
+Version: **0.4.0** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ```
 shared/     theme.css (all styling), agents.js (agent list + colors), rc.js (encrypted relay), ui.js, config.js, logo.svg
@@ -72,7 +72,9 @@ Git tracks the source. Releases follow semver: bump `desktop/package.json` `vers
 |---|---|
 | New workspace (agent launcher) | Ctrl Shift T |
 | Launch agent in launcher | 1-6 |
-| Split right / down | Ctrl Shift D / E |
+| Add pane (auto grid) | Ctrl Shift D |
+| Zoom pane / back to grid | Ctrl Shift Enter, or double-click its header |
+| Pin or auto-hide sidebar | Ctrl Shift B |
 | Close pane / workspace | Ctrl Shift W / X |
 | Next / previous workspace | Ctrl Shift ] / [ |
 | Jump to workspace | Ctrl 1-9 |
@@ -85,5 +87,5 @@ Git tracks the source. Releases follow semver: bump `desktop/package.json` `vers
 - Running programs can't survive quitting the app; agents restart and resume their chat instead.
 - The phone keeps its connection while the live notification runs; if Android kills the app anyway, alerts stop until
   you reopen it (true push would need FCM).
-- Splits go one direction per workspace. No built-in browser pane yet.
+- Panes tile automatically (no manual drag-resizing yet). No built-in browser pane yet.
 - The APK is debug-signed: fine to sideload, needs a release key for the Play Store.
