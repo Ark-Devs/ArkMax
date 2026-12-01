@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- ArkMax mark: a window = sidebar of workspaces + two split panes, red active tab, orange cursor -->
+  <rect width="64" height="64" fill="#0B0B0B"/>
+  <path d="M12 12h40v40H12z M25 12v40 M25 32h27" fill="none" stroke="#EAEAEA" stroke-width="4" stroke-linecap="square"/>
+  <rect x="16" y="17" width="5" height="7" fill="#FF2A2A"/>
+  <rect x="30" y="20" width="6" height="7" fill="#FF6B35"/>
+</svg>

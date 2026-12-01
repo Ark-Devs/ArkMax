@@ -1,0 +1,464 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ArkMax Remote</title>
+<link rel="stylesheet" href="lib/xterm.css">
+<link rel="stylesheet" href="shared/theme.css">
+<style>
+  body { font-size: 13px; overflow: hidden; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .view { display: none; height: 100%; flex-direction: column; }
+  .view.on { display: flex; }
+  .bar { height: 54px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
+  .bar .logo { width: 24px; height: 24px; }
+  .bar b { font: 20px/1 var(--font-display); letter-spacing: -0.04em; }
+  .bar .slash { color: var(--red); font-weight: 800; }
+  .bar .grow { flex: 1; }
+  .icon-btn { width: 40px; height: 40px; }
+  .icon-btn svg { width: 18px; height: 18px; }
+
+  /* pair */
+  #pair .hero { padding: 28px 16px 18px; border-bottom: 1px solid var(--line); }
+  #pair h1 { font-size: 64px; }
+  #pair h1 em { font-style: normal; color: var(--red); }
+  #pair p { color: var(--dim); line-height: 1.6; margin: 14px 0 0; }
+  .cam { position: relative; margin: 16px; aspect-ratio: 1; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam .reticle { position: absolute; inset: 18%; border: 2px solid var(--fg); box-shadow: 0 0 0 999px rgba(11, 11, 11, .45); }
+  .cam .reticle::before, .cam .reticle::after { content: '+'; position: absolute; color: var(--red); font: 800 20px/1 var(--font-mono); }
+  .cam .reticle::before { left: -24px; top: -24px; } .cam .reticle::after { right: -24px; bottom: -24px; }
+  .cam .idle { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 20px; }
+  .pairrow { display: flex; gap: 8px; padding: 0 16px; }
+  .pairrow .btn { flex: 1; height: 46px; }
+  #pmsg { padding: 12px 16px; min-height: 40px; color: var(--red); }
+  #paste { display: none; padding: 0 16px; gap: 8px; }
+  #paste.on { display: flex; }
+
+  /* list */
+  .head { padding: 22px 16px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; justify-content: space-between; }
+  .head h1 { font-size: 52px; }
+  .head .count { text-align: right; }
+  .head .count b { display: block; font: 40px/0.9 var(--font-display); }
+  #hosts { flex: 1; overflow-y: auto; padding-bottom: 32px; }
+  .hosthd { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 8px 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .hosthd .nm { flex: 1; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hosthd .btn { height: 30px; padding: 0 10px; }
+  .card { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--line); }
+  .card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
+  .card:active { background: var(--panel-2); }
+  .card.input { background: rgba(255, 42, 42, .07); }
+  .card.input::after { content: ''; position: absolute; left: 5px; right: 0; bottom: -1px; height: 3px; background: repeating-linear-gradient(-45deg, var(--red) 0 5px, transparent 5px 10px); }
+  .card .r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .card .nm { font-weight: 800; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .meta { grid-column: 1 / -1; color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .st { align-self: start; }
+  .card .tail { grid-column: 1 / -1; padding: 8px 10px; background: var(--panel); border-left: 2px solid var(--c); color: var(--fg); font-size: 11px; line-height: 1.5; }
+  .card .tail div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .tail div:not(:last-child) { color: var(--dim); }
+  .card .note { grid-column: 1 / -1; color: var(--red); font-weight: 700; }
+  .empty { padding: 60px 16px; }
+  .empty h2 { font-size: 40px; margin-bottom: 12px; }
+  .empty p { color: var(--dim); line-height: 1.6; margin: 0; }
+
+  /* sheet */
+  #sheet { position: fixed; inset: 0; display: none; z-index: 10; background: rgba(11, 11, 11, .7); }
+  #sheet.on { display: flex; align-items: flex-end; }
+  #sheet .s { width: 100%; background: var(--bg); border-top: 2px solid var(--fg); animation: rise .25s var(--ease) both; }
+  #sheet .sh { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  #sheet button.ag { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; height: 58px; padding: 0 16px 0 22px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; }
+  #sheet button.ag::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
+  #sheet button.ag:active { background: var(--c); color: #0B0B0B; }
+  #sheet .k { font: 24px/1 var(--font-display); color: var(--c); width: 22px; }
+  #sheet .an { font-weight: 800; font-size: 14px; text-transform: uppercase; }
+
+  /* terminal */
+  #term .bar { padding-left: 4px; }
+  #term .ttl { flex: 1; min-width: 0; }
+  #term .ttl div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #tname { font-weight: 800; font-size: 14px; }
+  #tsub { font-size: 10px; color: var(--dim); letter-spacing: .06em; text-transform: uppercase; }
+  #tstat { height: 26px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  #tstat.input { background: var(--red); }
+  #tstat.input .status, #tstat.input .micro { color: #0B0B0B; }
+  #termbox { flex: 1; min-height: 0; overflow: auto; padding: 8px 4px 4px 10px; }
+  #fitBtn { height: 30px; padding: 0 10px; flex: none; }
+  #fitBtn.on { background: var(--fg); color: var(--bg); }
+  #keys { display: flex; gap: 1px; overflow-x: auto; background: var(--line); border-top: 1px solid var(--line); flex: none; scrollbar-width: none; }
+  #keys::-webkit-scrollbar { display: none; }
+  #keys button { flex: none; min-width: 50px; height: 42px; padding: 0 12px; border: 0; background: var(--bg); color: var(--fg); font: 800 12px var(--font-mono); text-transform: uppercase; }
+  #keys button:active { background: var(--fg); color: var(--bg); }
+  #keys button.hot { color: var(--red); }
+  #send { display: flex; flex: none; border-top: 1px solid var(--line); }
+  #send .field { flex: 1; height: 52px; border: 0; font-size: 14px; }
+  #send .btn { width: 64px; height: 52px; border: 0; border-left: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<!-- ============ pair ============ -->
+<section id="pair" class="view">
+  <div class="bar"><img class="logo" src="shared/logo.svg" alt=""><b>ARKMAX</b><span class="slash">/</span><span class="micro">remote</span><span class="grow"></span>
+    <button class="icon-btn" id="pairBack" title="Back"></button></div>
+  <div class="hero">
+    <div class="micro bracket">no account needed</div>
+    <h1 class="display">Scan<br>to pair<em>_</em></h1>
+    <p>On your PC open ArkMax, Settings &gt; Pairing, and point the camera at the code. Everything after that is end-to-end encrypted.</p>
+  </div>
+  <div class="cam" id="cam"><div class="idle"><span class="micro">camera off</span><button class="btn solid" id="camStart">Start camera</button></div></div>
+  <div class="pairrow"><button class="btn" id="pasteBtn">Paste code</button></div>
+  <div id="paste"><input class="field" id="pasteIn" placeholder="arkmax1|…" autocapitalize="off" spellcheck="false"><button class="btn solid" id="pasteGo">Pair</button></div>
+  <div id="pmsg"></div>
+</section>
+
+<!-- ============ list ============ -->
+<section id="list" class="view">
+  <div class="bar"><img class="logo" src="shared/logo.svg" alt=""><b>ARKMAX</b><span class="slash">/</span><span class="micro">remote</span><span class="grow"></span>
+    <button class="icon-btn" id="refresh" title="Refresh"></button>
+    <button class="icon-btn" id="addPc" title="Pair another PC"></button>
+  </div>
+  <div class="head"><h1 class="display">Sessions</h1><div class="count micro"><b id="nRun">0</b>running</div></div>
+  <div id="hosts"></div>
+</section>
+
+<!-- ============ terminal ============ -->
+<section id="term" class="view">
+  <div class="bar">
+    <button class="icon-btn" id="back"></button>
+    <div class="ttl"><div id="tname"></div><div id="tsub"></div></div>
+    <button class="btn" id="fitBtn" title="Fit the terminal to this phone, or mirror the PC size"></button>
+    <button class="icon-btn" id="kill" title="Close session"></button>
+  </div>
+  <div id="tstat"></div>
+  <div id="termbox"></div>
+  <div id="keys"></div>
+  <div id="send"><input class="field" id="line" placeholder="Message the agent…" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send"><button class="btn solid" id="go"></button></div>
+</section>
+
+<div id="sheet"><div class="s" id="sheetBody"></div></div>
+
+<script src="lib/xterm.js"></script>
+<script src="lib/supabase.js"></script>
+<script src="lib/jsQR.js"></script>
+<script src="shared/config.js"></script>
+<script src="shared/agents.js"></script>
+<script src="shared/ui.js"></script>
+<script src="shared/rc.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const { el } = UI;
+const show = (id) => document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === id));
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* blocked */ } },
+};
+const device = (window.Android && Android.deviceName()) || 'phone';
+
+let pairings = store.get('pairings', []); // [{topic, key, hostName}]
+const hosts = {};      // topic -> sessions message
+let current = null;    // {topic, s}
+let term = null;
+let gotSnap = false;
+
+for (const [id, icon] of [['refresh', 'refresh'], ['addPc', 'qr'], ['back', 'back'], ['kill', 'x'], ['go', 'send'], ['pairBack', 'back']]) $('#' + id).append(UI.icon(icon));
+
+// ============ pairing ============
+let stream = null;
+async function startCamera() {
+  $('#pmsg').textContent = '';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (e) { $('#pmsg').textContent = 'Camera unavailable: ' + e.message + '. Use Paste code instead.'; return; }
+  const video = el('video');
+  video.setAttribute('playsinline', '');
+  video.muted = true;
+  video.srcObject = stream;
+  $('#cam').replaceChildren(video, el('div', 'reticle'));
+  await video.play();
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const tick = () => {
+    if (!stream) return;
+    if (video.videoWidth) {
+      const w = 480, h = Math.round(480 * video.videoHeight / video.videoWidth);
+      c.width = w; c.height = h;
+      ctx.drawImage(video, 0, 0, w, h);
+      const code = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+      if (code && code.data.startsWith('arkmax1|')) { stopCamera(); addPairing(code.data); return; }
+    }
+    setTimeout(tick, 200);
+  };
+  tick();
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  const idle = el('div', 'idle');
+  const b = el('button', 'btn solid', 'Start camera');
+  b.onclick = startCamera;
+  idle.append(el('span', 'micro', 'camera off'), b);
+  $('#cam').replaceChildren(idle);
+}
+$('#camStart').onclick = startCamera;
+$('#pasteBtn').onclick = () => { $('#paste').classList.toggle('on'); $('#pasteIn').focus(); };
+$('#pasteGo').onclick = () => addPairing($('#pasteIn').value);
+$('#pairBack').onclick = () => { stopCamera(); if (pairings.length) show('list'); };
+
+function addPairing(code) {
+  let p;
+  try { p = ArkRC.decode(code); } catch (e) { $('#pmsg').textContent = e.message; return; }
+  pairings = [p, ...pairings.filter((x) => x.topic !== p.topic)];
+  store.set('pairings', pairings);
+  $('#pasteIn').value = '';
+  connect(p);
+  show('list');
+  renderList();
+}
+function openPair() {
+  show('pair');
+  $('#pairBack').style.visibility = pairings.length ? 'visible' : 'hidden';
+  startCamera();
+}
+$('#addPc').onclick = openPair;
+
+// ============ relay ============
+const linkState = {}; // topic -> status
+function connect(p) {
+  linkState[p.topic] = 'connecting';
+  ArkRC.join(p, {
+    sessions: (m, pair) => { hosts[pair.topic] = m; renderList(); if (current && current.topic === pair.topic) syncCurrent(); updateLive(); },
+    tail: (t, pair) => {
+      const s = findSession(pair.topic, t.id);
+      if (!s) return;
+      s.tail = t.lines;
+      s.status = t.status;
+      s.seen = Date.now();
+      updateCard(pair.topic, s);
+      updateLive();
+    },
+    out: ({ id, data }, pair) => { if (term && current && current.topic === pair.topic && id === current.s.id && gotSnap) term.write(data); },
+    snap: ({ id, data }, pair) => { if (term && current && current.topic === pair.topic && id === current.s.id && !gotSnap) { gotSnap = true; term.write(data); } },
+    notify: ({ id, title, body }, pair) => {
+      const viewing = !document.hidden && current && current.topic === pair.topic && current.s.id === id;
+      if (!viewing && window.Android) Android.notify(title || 'ArkMax', body || '');
+    },
+  }, (status, pair) => {
+    linkState[pair.topic] = status === 'SUBSCRIBED' ? 'live' : status.toLowerCase();
+    if (status === 'SUBSCRIBED') ArkRC.send(pair.topic, 'hello', { device });
+    renderList();
+  });
+}
+// heartbeat so the PC shows this phone as connected
+setInterval(() => pairings.forEach((p) => ArkRC.send(p.topic, 'hello', { device })), 30000);
+$('#refresh').onclick = () => pairings.forEach((p) => ArkRC.send(p.topic, 'hello', { device }));
+
+const findSession = (topic, id) => (hosts[topic]?.sessions || []).find((s) => s.id === id);
+
+// One quiet ongoing notification that streams the latest line from running agents.
+let liveOn = false;
+function updateLive() {
+  if (!window.Android) return;
+  const running = [];
+  for (const [topic, h] of Object.entries(hosts)) for (const s of h.sessions) if (s.status === 'running') running.push({ h, s });
+  if (!running.length) { if (liveOn) { Android.liveStop(); liveOn = false; } return; }
+  running.sort((a, b) => (b.s.seen || 0) - (a.s.seen || 0));
+  const { h, s } = running[0];
+  const a = agentById(s.agent);
+  const title = running.length + ' running · ' + a.name + ' · ' + s.tab;
+  const body = (s.tail || []).slice(-3).join('\n') || 'Working…';
+  Android.live(title, body);
+  liveOn = true;
+}
+
+// ============ list ============
+function renderList() {
+  const box = $('#hosts');
+  box.replaceChildren();
+  let nRun = 0;
+  if (!pairings.length) return;
+  for (const p of pairings) {
+    const h = hosts[p.topic];
+    const hd = el('div', 'hosthd');
+    const live = linkState[p.topic] === 'live' && h;
+    hd.append(el('span', 'status ' + (live ? 'running' : 'idle'), ''), el('span', 'nm', (h && h.hostName) || p.hostName));
+    const add = el('button', 'btn', 'New');
+    add.prepend(UI.icon('plus'));
+    add.onclick = () => agentSheet(p.topic, h ? h.agents : ['shell']);
+    hd.append(add);
+    box.append(hd);
+    if (!h) {
+      const e = el('div', 'empty');
+      e.append(el('h2', 'display', linkState[p.topic] === 'live' ? 'PC asleep' : 'Linking…'), el('p', null, 'Open ArkMax on ' + p.hostName + '. Sessions appear here the moment it is online.'));
+      box.append(e);
+      continue;
+    }
+    h.sessions.forEach((s, i) => {
+      if (s.status === 'running') nRun++;
+      box.append(card(p.topic, s, i));
+    });
+    if (!h.sessions.length) box.append(el('div', 'empty micro', 'No sessions. Tap New to launch an agent.'));
+  }
+  $('#nRun').textContent = nRun;
+}
+
+function card(topic, s, i) {
+  const a = agentById(s.agent);
+  const c = el('div', 'card rise' + (s.status === 'input' ? ' input' : ''));
+  c.dataset.key = topic + '|' + s.id;
+  c.style.setProperty('--c', a.color);
+  c.style.setProperty('--i', i);
+  fillCard(c, s, a);
+  c.onclick = () => openSession(topic, s);
+  return c;
+}
+function fillCard(c, s, a) {
+  c.replaceChildren();
+  const r1 = el('div', 'r1');
+  const tag = el('span', 'tag', a.id === 'shell' ? 'sh' : a.id);
+  tag.style.setProperty('--c', a.color);
+  r1.append(tag, el('span', 'nm', s.title));
+  const [cls, label] = UI.status(s.status);
+  c.append(r1, el('span', 'status st ' + cls, label));
+  c.append(el('div', 'meta', s.cwd + (s.branch ? '  ⎇ ' + s.branch : '')));
+  if (s.status === 'input' && s.note) c.append(el('div', 'note', '▲ ' + s.note));
+  if (s.tail && s.tail.length && s.agent !== 'shell') {
+    const t = el('div', 'tail');
+    for (const line of s.tail.slice(-3)) t.append(el('div', null, line));
+    c.append(t);
+  }
+  c.classList.toggle('input', s.status === 'input');
+}
+function updateCard(topic, s) {
+  const c = document.querySelector(`.card[data-key="${CSS.escape(topic + '|' + s.id)}"]`);
+  if (c) fillCard(c, s, agentById(s.agent));
+  $('#nRun').textContent = Object.values(hosts).flatMap((h) => h.sessions).filter((x) => x.status === 'running').length;
+  if (current && current.topic === topic && current.s.id === s.id) renderTermStatus(s);
+}
+
+function agentSheet(topic, available) {
+  const body = $('#sheetBody');
+  body.replaceChildren();
+  const sh = el('div', 'sh');
+  const x = el('button', 'icon-btn');
+  x.append(UI.icon('x'));
+  x.onclick = () => $('#sheet').classList.remove('on');
+  sh.append(el('span', 'micro bracket', 'launch on ' + (hosts[topic]?.hostName || 'pc')), x);
+  body.append(sh);
+  ARKMAX_AGENTS.filter((a) => available.includes(a.id)).forEach((a, i) => {
+    const b = el('button', 'ag');
+    b.style.setProperty('--c', a.color);
+    b.append(el('span', 'k', String(i + 1)), el('span', 'an', a.name), el('span', 'micro', a.vendor));
+    b.onclick = () => { ArkRC.send(topic, 'create', { agent: a.id }); $('#sheet').classList.remove('on'); };
+    body.append(b);
+  });
+  $('#sheet').classList.add('on');
+}
+$('#sheet').onclick = (e) => { if (e.target.id === 'sheet') $('#sheet').classList.remove('on'); };
+
+// ============ terminal ============
+// ---- sizing: "fit" asks the PC to resize the pane to this phone; "pc" mirrors the PC's grid scaled down ----
+const FIT_FONT = 12;
+const LINE_H = 1.15;
+let fit = store.get('fit', true);
+const fontFamily = () => getComputedStyle(document.documentElement).getPropertyValue('--font-mono');
+function charWidth(size) {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = size + 'px ' + fontFamily();
+  return c.measureText('MMMMMMMMMM').width / 10;
+}
+function phoneGrid() {
+  const box = $('#termbox');
+  const cs = getComputedStyle(box);
+  const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+  const h = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+  return { cols: Math.max(20, Math.floor(w / charWidth(FIT_FONT))), rows: Math.max(8, Math.floor(h / Math.ceil(FIT_FONT * LINE_H))) };
+}
+const fontFor = (cols) => Math.max(6, Math.min(13, Math.floor((window.innerWidth - 16) / (cols * 0.6))));
+
+function openSession(topic, s) {
+  current = { topic, s };
+  gotSnap = false;
+  if (term) term.dispose();
+  renderTermHead(s);
+  show('term'); // layout first so the box has its real size
+  const g = fit ? phoneGrid() : { cols: s.cols, rows: s.rows };
+  term = new Terminal({
+    cols: g.cols, rows: g.rows, fontSize: fit ? FIT_FONT : fontFor(s.cols), lineHeight: LINE_H,
+    fontFamily: fontFamily(), cursorStyle: 'block', theme: UI.termTheme(),
+  });
+  term.open($('#termbox'));
+  term.onData((d) => send(d));
+  if (fit) ArkRC.send(topic, 'resize', { id: s.id, cols: g.cols, rows: g.rows });
+  // give the agent a moment to redraw at the new size, then take a clean snapshot
+  setTimeout(() => current && current.s.id === s.id && ArkRC.send(topic, 'snapreq', { id: s.id }), fit ? 450 : 0);
+  renderFitBtn();
+}
+function renderFitBtn() { const b = $('#fitBtn'); b.textContent = fit ? 'Fit' : 'PC'; b.classList.toggle('on', fit); }
+function setFit(on) {
+  fit = on;
+  store.set('fit', on);
+  if (!current) return;
+  if (!on) ArkRC.send(current.topic, 'resize', { id: current.s.id, release: true });
+  openSession(current.topic, current.s);
+}
+$('#fitBtn').onclick = () => setFit(!fit);
+// let the PC have its size back while the phone is in the background
+document.addEventListener('visibilitychange', () => {
+  if (!current || !fit) return;
+  if (document.hidden) ArkRC.send(current.topic, 'resize', { id: current.s.id, release: true });
+  else openSession(current.topic, current.s);
+});
+function renderTermHead(s) {
+  const a = agentById(s.agent);
+  $('#tname').textContent = a.name + ' · ' + s.title;
+  $('#tsub').textContent = (hosts[current.topic]?.hostName || '') + ' · ' + s.cwd + (s.branch ? ' ⎇ ' + s.branch : '');
+  renderTermStatus(s);
+}
+function renderTermStatus(s) {
+  const [cls, label] = UI.status(s.status);
+  const t = $('#tstat');
+  t.className = s.status === 'input' ? 'input' : '';
+  t.replaceChildren(el('span', 'status ' + cls, label), el('span', 'micro', s.status === 'input' ? (s.note || '') : ''));
+}
+function syncCurrent() {
+  const s = findSession(current.topic, current.s.id);
+  if (!s) { goBack(); return; }
+  const pcTookBack = fit && current.s.remote && !s.remote; // someone clicked or typed in this pane on the PC
+  current.s = s;
+  renderTermHead(s);
+  if (pcTookBack) $('#tstat').append(el('span', 'micro', '· pc took control, tap Fit to resize again'));
+  if (fit && s.remote) return; // our size is in charge
+  if (s.cols !== term.cols || s.rows !== term.rows) { term.resize(s.cols, s.rows); term.options.fontSize = fontFor(s.cols); }
+}
+function goBack() {
+  if ($('#sheet').classList.contains('on')) { $('#sheet').classList.remove('on'); return true; }
+  if ($('#pair').classList.contains('on') && pairings.length) { stopCamera(); show('list'); return true; }
+  if (!current) return false;
+  if (fit) ArkRC.send(current.topic, 'resize', { id: current.s.id, release: true });
+  current = null;
+  if (term) { term.dispose(); term = null; }
+  show('list');
+  renderList();
+  return true;
+}
+window.goBack = goBack;
+$('#back').onclick = goBack;
+$('#kill').onclick = () => { if (current && confirm('Close this session on your PC?')) ArkRC.send(current.topic, 'close', { id: current.s.id }); };
+
+const send = (d) => current && ArkRC.send(current.topic, 'in', { id: current.s.id, data: d });
+const keys = [['1', '1'], ['2', '2'], ['3', '3'], ['y', 'y'], ['n', 'n'], ['↵', '\r'], ['esc', '\x1b'], ['^c', '\x03', 1], ['tab', '\t'], ['⇧tab', '\x1b[Z'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['←', '\x1b[D'], ['→', '\x1b[C']];
+for (const [label, seq, hot] of keys) { const b = el('button', hot ? 'hot' : null, label); b.onclick = () => send(seq); $('#keys').append(b); }
+const sendLine = () => { send($('#line').value + '\r'); $('#line').value = ''; };
+$('#go').onclick = sendLine;
+$('#line').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendLine(); } });
+
+// ============ boot ============
+(async () => {
+  await document.fonts.ready;
+  if (/YOUR-/.test(ARKMAX_CONFIG.SUPABASE_URL + ARKMAX_CONFIG.SUPABASE_ANON_KEY)) { show('pair'); $('#pmsg').textContent = 'Relay not configured in shared/config.js.'; return; }
+  ArkRC.init();
+  pairings.forEach(connect);
+  if (pairings.length) { show('list'); renderList(); } else openPair();
+})();
+</script>
+</body>
+</html>

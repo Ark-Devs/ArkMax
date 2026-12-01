@@ -1,0 +1,62 @@
+{
+  "name": "arkmax",
+  "productName": "ArkMax",
+  "version": "0.3.0",
+  "description": "ArkMax: a terminal for AI coding agents with live status and a QR-paired phone remote",
+  "main": "main.js",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "start": "node ../sync.js && electron .",
+    "dist": "node ../sync.js && electron-builder --win nsis portable"
+  },
+  "dependencies": {
+    "@fontsource/archivo-black": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@lydell/node-pty": "1.2.0-beta.18",
+    "@supabase/supabase-js": "2.119.0",
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/addon-serialize": "0.13.0",
+    "@xterm/addon-unicode11": "0.8.0",
+    "@xterm/xterm": "5.5.0",
+    "jsqr": "1.4.0",
+    "qrcode-generator": "1.4.4"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8",
+    "rcedit": "4.0.1"
+  },
+  "build": {
+    "appId": "com.arkmax.app",
+    "productName": "ArkMax",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "index.html",
+      "icon.ico",
+      "shared/**",
+      "node_modules/**",
+      "!**/*.pdb"
+    ],
+    "asarUnpack": [
+      "**/node_modules/@lydell/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "signAndEditExecutable": false,
+      "icon": "icon.ico"
+    },
+    "afterPack": "build/after-pack.js",
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "directories": {
+      "output": "../dist"
+    }
+  }
+}

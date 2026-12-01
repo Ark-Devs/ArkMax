@@ -1,0 +1,102 @@
+/* ArkMax theme: one file styles both the Windows app and the Android remote.
+   Tactical-terminal brutalism: mono type, square corners, hard grid lines, loud per-agent color.
+   Edit tokens, run `node sync.js`, rebuild. Terminal colors (--t-*) are read by xterm at runtime.
+   Agent accent colors live in shared/agents.js. */
+
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2'); font-weight: 400; font-display: block; }
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/jetbrains-mono-latin-700-normal.woff2) format('woff2'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/jetbrains-mono-latin-800-normal.woff2) format('woff2'); font-weight: 800; font-display: block; }
+@font-face { font-family: 'Archivo Black'; src: url(fonts/archivo-black-latin-400-normal.woff2) format('woff2'); font-display: block; }
+
+:root {
+  color-scheme: dark;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  --font-display: 'Archivo Black', 'Arial Black', sans-serif;
+  --term-size: 13px;
+
+  --bg: #0B0B0B;        /* dead CRT */
+  --panel: #111111;
+  --panel-2: #171717;
+  --line: #262626;      /* grid lines */
+  --fg: #EAEAEA;        /* phosphor white */
+  --dim: #8C8C86;
+  --faint: #4A4A47;
+  --red: #FF2A2A;       /* hazard: needs input */
+  --green: #4AF626;     /* live / running */
+  --amber: #FFB020;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --t-bg: #0B0B0B; --t-fg: #E6E6E6; --t-cursor: #FF6B35; --t-selection: rgba(255, 107, 53, 0.30);
+  --t-black: #1E1E1E; --t-red: #FF4D4D; --t-green: #4AF626; --t-yellow: #FFD23F;
+  --t-blue: #4D8DFF; --t-magenta: #E36BFF; --t-cyan: #2EE6E6; --t-white: #CFCFCF;
+  --t-bright-black: #5A5A5A; --t-bright-red: #FF7A7A; --t-bright-green: #8CFF6B; --t-bright-yellow: #FFE27A;
+  --t-bright-blue: #85B0FF; --t-bright-magenta: #F0A1FF; --t-bright-cyan: #7AF5F5; --t-bright-white: #FFFFFF;
+}
+
+/* ---------- base ---------- */
+* { box-sizing: border-box; border-radius: 0 !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 12px/1.4 var(--font-mono); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+::selection { background: var(--fg); color: var(--bg); }
+
+/* CRT scanlines, very faint, never over the terminal text itself */
+.scan { position: relative; }
+.scan::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(255, 255, 255, 0.018) 2px 3px); }
+
+/* ---------- type ---------- */
+.display { font-family: var(--font-display); text-transform: uppercase; letter-spacing: -0.04em; line-height: 0.88; color: var(--fg); margin: 0; }
+.micro { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.bracket::before { content: '[ '; color: var(--faint); }
+.bracket::after { content: ' ]'; color: var(--faint); }
+
+/* ---------- controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 14px;
+  border: 1px solid var(--fg); background: transparent; color: var(--fg);
+  font: 700 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; transition: background .08s, color .08s; }
+.btn:hover { background: var(--fg); color: var(--bg); }
+.btn:active { transform: translate(1px, 1px); }
+.btn.solid { background: var(--fg); color: var(--bg); }
+.btn.solid:hover { background: var(--red); border-color: var(--red); color: var(--fg); }
+.btn.danger { border-color: var(--red); color: var(--red); }
+.btn.danger:hover { background: var(--red); color: var(--bg); }
+.btn:disabled { opacity: .35; pointer-events: none; }
+
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 1px solid transparent; background: transparent; color: var(--dim); }
+.icon-btn:hover { border-color: var(--fg); color: var(--fg); }
+svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; stroke-linejoin: miter; }
+
+.field { display: block; width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--fg); font: 12px var(--font-mono); outline: none; }
+.field:focus { border-color: var(--fg); }
+
+/* agent tag: solid color block, black text */
+.tag { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; background: var(--c, var(--fg)); color: #0B0B0B;
+  font: 800 10px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; flex: none; }
+
+/* status line */
+.status { display: inline-flex; align-items: center; gap: 6px; font: 700 10px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+.status::before { content: ''; width: 7px; height: 7px; background: currentColor; flex: none; }
+.status.running { color: var(--green); }
+.status.running::before { animation: blink 1s steps(2) infinite; }
+.status.input { color: var(--red); }
+.status.done { color: var(--fg); }
+.status.idle { color: var(--faint); }
+@keyframes blink { 50% { opacity: 0; } }
+
+.hazard { background: repeating-linear-gradient(-45deg, var(--red) 0 6px, #0B0B0B 6px 12px); }
+
+kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--faint); color: var(--fg);
+  font: 700 10px/16px var(--font-mono); text-align: center; text-transform: uppercase; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise .35s var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@media (prefers-reduced-motion: reduce) { .rise, .status.running::before { animation: none; } }
+
+.xterm .xterm-viewport { background: transparent !important; }
+.xterm .xterm-viewport::-webkit-scrollbar { width: 8px; }
+.xterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--line); }
+::-webkit-scrollbar-track { background: transparent; }
