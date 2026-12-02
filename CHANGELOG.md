@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0 (2026-12-02)
+
+Import your history, and see usage per provider.
+
+- **Import** (Settings): every Claude Code and Codex session on this PC, grouped by project folder and searchable.
+  - **Open** resumes the exact chat as an ArkMax pane (`claude --resume <id>`, `codex resume <id>`). If that chat is
+    already open in ArkMax, the button reads **Go to**.
+  - **New workspace here** starts a workspace in that project.
+  - ArkMax only reads these files; nothing leaves the PC.
+- **Usage** (Settings), read from local session files:
+  - Tokens per provider for the last 30 days and today, a 14-day chart, the top models (input / output / cache) and
+    the top projects.
+  - Codex limit bars with reset times and plan, from Codex's own files.
+  - Claude plan limits (5h / 7d) are only visible inside Claude Code, so ArkMax shows exact tokens instead.
+  - The first scan reads everything; later scans read only changed files.
+- **Chats name themselves** from the agent's own conversation title or your first prompt. Restored Claude chats
+  look up their real title. The workspace takes its first chat's name.
+- **Rename anything:** double-click a workspace, chat or project row, use its ✎ button, or press F2.
+- Fixed: clicking a chat in the sidebar no longer flickers focus back to the previous pane.
+
 ## 0.6.0 (2026-12-02)
 
 Projects → workspaces → chats, on PC and phone.

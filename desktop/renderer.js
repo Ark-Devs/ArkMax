@@ -58,12 +58,12 @@ function closeWorkspace(ws) {
   announce();
 }
 
-function selectWs(ws) {
+function selectWs(ws, pick) { // pick: the pane to focus (else the last focused one in that workspace)
   activeWs = ws;
   for (const w of workspaces) w.el.classList.toggle('active', w === ws);
   $('#empty').classList.toggle('on', !ws);
   if (ws) {
-    const p = ws.panes.includes(focusedPane) ? focusedPane : ws.panes[0];
+    const p = pick && ws.panes.includes(pick) ? pick : ws.panes.includes(focusedPane) ? focusedPane : ws.panes[0];
     if (p) { focusPane(p); setTimeout(() => { p.fit.fit(); p.term.focus(); }); }
     else ws.launcher && ws.launcher.focus();
   }
@@ -197,15 +197,20 @@ const wsTitle = (ws) => ws.custom || ws.auto || (ws.panes[0] ? agentById(ws.pane
 
 // Auto-name a workspace once it has context: the agent's own conversation title, else your first prompt.
 const GENERIC_TITLE = /^(claude code|claude|codex|openai codex|gemini( cli)?|copilot( cli)?|opencode|(windows )?powershell|pwsh|cmd|administrator)$/i;
-const cleanAgentTitle = (t) => (t || '').replace(/^[\s✳✻✶✢·•*⠁-⣿◐◓◑◒|/\\-]+/, '').replace(/^Administrator:\s*/i, '').trim();
+const cleanAgentTitle = (t) => (t || '').replace(/^[\s✳✻✶✢·•*⠁-⣿◐◓◑◒|/\\-]+/, '').replace(/^Administrator:\s*/i, '')
+  .replace(/^claude code[\s:·|-]+(?=\S)/i, '').trim(); // "Claude Code · Fix auth" -> "Fix auth"
+const shorten = (t) => (t.length > 46 ? t.slice(0, 46).replace(/\s+\S*$/, '') + '…' : t);
+// Names come from context: the agent's own conversation title (best) or your first prompt. A rename always wins.
+// Every chat gets its own name; the workspace takes its first chat's name.
 function learnName(p, text, fromTitle) {
   const ws = p.ws;
   let t = cleanAgentTitle(text).replace(/\s+/g, ' ');
   if (!t || t.length < 3 || GENERIC_TITLE.test(t) || /\.exe$/i.test(t) || /^[A-Z]:\\|^~/.test(t) || t === folderName(p.cwd)) return;
-  if (ws.custom || p !== ws.panes[0]) return; // a rename always wins; the first agent names the workspace
-  if (!fromTitle && ws.auto) return;          // first prompt names it once; the agent's own title can refine it
-  if (t.length > 42) t = t.slice(0, 42).replace(/\s+\S*$/, '') + '…';
-  if (ws.auto !== t) { ws.auto = t; renderTabs(); announce(); }
+  t = shorten(t);
+  let changed = false;
+  if (fromTitle || !p.chatName) { if (p.chatName !== t) { p.chatName = t; changed = true; } }
+  if (!ws.custom && p === ws.panes[0] && (fromTitle || !ws.auto) && ws.auto !== t) { ws.auto = t; changed = true; }
+  if (changed) { renderPaneHead(p); renderTabs(); announce(); }
 }
 
 // ======================= launcher =======================
@@ -294,7 +299,7 @@ function remember(dir) {
 }
 
 // ======================= panes =======================
-async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, sessionId, armed, prompt, name, spawnedBy, n }) {
+async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, sessionId, armed, prompt, name, spawnedBy, n, chatName }) {
   const a = agentById(agent);
   const box = el('div', 'pane');
   box.style.setProperty('--c', a.color);
@@ -327,7 +332,7 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
     ptyId: r.id, n: n || ws.nextN, id: host.hostName + ':' + pairingTag() + ':' + r.id, ws, term, fit, ser, el: box, ph, remote: null,
     agent: a.id, title: folderName(r.cwd), cwd: r.cwd, branch: null, label: name || '',
     status: 'idle', note: note || '', attention: false, tail: [], buf: '', pending: '',
-    sessionId: sessionId || '', armed: !!armed, spawnedBy: spawnedBy || null, lastPrompt: '', typed: '',
+    sessionId: sessionId || '', armed: !!armed, spawnedBy: spawnedBy || null, lastPrompt: '', typed: '', chatName: chatName || '',
   };
   ws.nextN = Math.max(ws.nextN, pane.n) + 1;
   panes.set(r.id, pane);
@@ -618,7 +623,7 @@ const projName = (path) => (projMeta[projKey(path)] && projMeta[projKey(path)].n
 const RANK = { input: 3, running: 2, done: 1, idle: 0 };
 const worst = (list) => list.reduce((s, x) => (RANK[x] > RANK[s] ? x : s), 'idle');
 const wsStatus = (ws) => worst(ws.panes.map((p) => p.status));
-const paneLabel = (p) => p.label || p.lastPrompt || agentById(p.agent).name;
+const paneLabel = (p) => p.label || p.chatName || p.lastPrompt || agentById(p.agent).name;
 
 function projectGroups() {
   const groups = new Map(); // workspaces are newest first, so projects come out by latest activity
@@ -690,7 +695,8 @@ function projectRow(g, list) {
   acts.append(x);
   r.append(acts);
   r.onclick = () => { meta.collapsed = !meta.collapsed; saveProj(); renderTabs(); };
-  name.ondblclick = (e) => { e.stopPropagation(); inlineEdit(name, projName(g.path), (v) => { meta.name = v; saveProj(); }); };
+  r.dataset.proj = g.key;
+  acts.prepend(rowBtn('edit', 'Rename project', () => renameRow(r)));
   return r;
 }
 
@@ -732,7 +738,7 @@ function wsRows(ws, level) {
   acts.append(x);
   r.append(acts);
   r.onclick = () => selectWs(ws);
-  r.ondblclick = (e) => { if (!e.target.closest('button')) inlineEdit(name, wsTitle(ws), (v) => { ws.custom = v; announce(); }); };
+  acts.prepend(rowBtn('edit', 'Rename  F2', () => renameRow(r)));
   r.onauxclick = (e) => { if (e.button === 1) closeGroup(ws); }; // middle-click, like browser tabs
   const rows = [r];
   if (open) {
@@ -744,7 +750,8 @@ function wsRows(ws, level) {
       c.title = a.name + ' · ' + (p.cwd || '');
       const label = p.status === 'input' && p.note ? p.note : paneLabel(p);
       c.append(el('span', 'bar'), el('span', 'cn', String(p.n).padStart(2, '0')), el('span', 'cl', label), statusDot(p.status));
-      c.onclick = (e) => { e.stopPropagation(); selectWs(ws); focusPane(p); p.term.focus(); renderTabs(); };
+      c.dataset.pane = p.ptyId;
+      c.onclick = (e) => { e.stopPropagation(); selectWs(ws, p); }; // one focus, no flicker back to the old pane
       rows.push(c);
     }
   }
@@ -769,6 +776,28 @@ function inlineEdit(target, value, save) {
   input.onclick = (e) => e.stopPropagation();
   input.onblur = () => done(true);
 }
+
+// Rename any row: workspace, chat or project. Works from double-click (even though the first click re-draws the
+// row, the handler lives on the list), the ✎ button, or F2 for the active workspace.
+function renameRow(row) {
+  if (!row || renaming) return;
+  if (row.dataset.pane) {
+    const p = panes.get(Number(row.dataset.pane));
+    if (p) inlineEdit(row.querySelector('.cl'), paneLabel(p), (v) => { p.label = v; renderPaneHead(p); announce(); });
+  } else if (row.dataset.ws) {
+    const ws = workspaces.find((w) => String(w.id) === row.dataset.ws);
+    if (ws) inlineEdit(row.querySelector('.wname'), wsTitle(ws), (v) => { ws.custom = v; announce(); });
+  } else if (row.dataset.proj) {
+    const meta = projMeta[row.dataset.proj] || (projMeta[row.dataset.proj] = {});
+    const g = projectGroups().find((x) => x.key === row.dataset.proj);
+    inlineEdit(row.querySelector('.pname'), projName(g && g.path), (v) => { meta.name = v; saveProj(); });
+  }
+}
+$('#tabs').addEventListener('dblclick', (e) => {
+  if (e.target.closest('button, input')) return;
+  e.preventDefault();
+  renameRow(e.target.closest('[data-pane], [data-ws], [data-proj]'));
+});
 
 $('#sideSearch').addEventListener('input', (e) => { sideFilter = e.target.value.trim().toLowerCase(); renderTabs(); });
 $('#sideSearch').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; sideFilter = ''; renderTabs(); e.target.blur(); } });
@@ -865,6 +894,7 @@ function keyHandler(e) {
   if (e.type !== 'keydown') return true;
   const p = focusedPane;
   if (e.key === 'F11') { e.preventDefault(); window.pty.fullscreen(); return false; }
+  if (e.key === 'F2') { e.preventDefault(); renameRow(document.querySelector('#tabs .wrow.active')); return false; }
   if (e.ctrlKey && e.altKey && !e.shiftKey && /^Arrow/.test(e.key)) { e.preventDefault(); focusDir(e.key); return false; }
   // Ctrl+V pastes; Ctrl+C copies only when text is selected (otherwise it still interrupts). Alt+V is left alone for agents' image paste.
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); paste(p); return false; }
@@ -1147,7 +1177,7 @@ window.pty.onApi(async (rid, paneId, cmd, args) => {
 let settingsTab = null;
 let inv = null;
 let filterText = '';
-const TABS = [['pairing', 'Pairing'], ['agents', 'Agents'], ['plugins', 'Plugins'], ['skills', 'Skills'], ['keys', 'Shortcuts']];
+const TABS = [['history', 'Import'], ['usage', 'Usage'], ['pairing', 'Pairing'], ['agents', 'Agents'], ['plugins', 'Plugins'], ['skills', 'Skills'], ['keys', 'Shortcuts']];
 
 async function openSettings(tab) {
   settingsTab = tab || settingsTab || 'pairing';
@@ -1175,7 +1205,7 @@ function renderSettings() {
   }
   const body = $('#sbody');
   body.replaceChildren();
-  ({ pairing: pagePairing, agents: pageAgents, plugins: pagePlugins, skills: pageSkills, keys: pageKeys })[settingsTab](body);
+  ({ history: pageHistory, usage: pageUsage, pairing: pagePairing, agents: pageAgents, plugins: pagePlugins, skills: pageSkills, keys: pageKeys })[settingsTab](body);
 }
 
 function header(body, title, micro, right) {
@@ -1314,6 +1344,162 @@ function pageSkills(body) {
   }
 }
 
+// ---------- Import: your Claude Code + Codex history, opened as resumable chats ----------
+let hist = null;
+const showAll = new Set();
+const fmtDate = (ms) => { const d = new Date(ms); const today = new Date().toDateString() === d.toDateString(); return today ? d.toTimeString().slice(0, 5) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }); };
+
+function openFromHistory(s) {
+  closeSettings();
+  const open = [...panes.values()].find((p) => p.sessionId === s.id);
+  if (open) return selectWs(open.ws, open); // already open: just go there
+  const ws = newWorkspace({ agent: s.agent, cwd: s.cwd, project: s.cwd, resume: s.id, sessionId: s.agent === 'claude' ? s.id : '', chatName: shorten(s.title || '') });
+  if (s.title) ws.auto = shorten(s.title);
+  renderTabs();
+}
+
+function pageHistory(body) {
+  header(body, 'Import', 'claude code + codex history · read from this pc', el('span', 'micro', hist ? hist.length + ' sessions' : 'scanning…'));
+  if (!hist) { window.pty.historyList().then((h) => { hist = h; renderSettings(); }); return; }
+  filterBox(body, 'Search history by title or folder…');
+  const groups = new Map();
+  for (const s of hist) {
+    if (!match(s.title, s.cwd, s.agent)) continue;
+    const k = projKey(s.cwd);
+    if (!groups.has(k)) groups.set(k, { path: s.cwd, list: [] });
+    groups.get(k).list.push(s);
+  }
+  if (!groups.size) { body.append(el('div', 'filter muted', 'Nothing found.')); return; }
+  for (const [k, g] of groups) {
+    const gh = el('div', 'group hist-g');
+    const openProj = el('button', 'btn', 'New workspace here');
+    openProj.onclick = () => { closeSettings(); newWorkspace({ project: g.path, cwd: g.path }); };
+    gh.append(UI.icon('folder'), el('span', 'hn', projName(g.path)), el('span', 'micro', g.list.length + ' · ' + UI.shortPath(g.path, host.home)), openProj);
+    body.append(gh);
+    const rows = el('div', 'rows');
+    const shown = filterText || showAll.has(k) ? g.list : g.list.slice(0, 5);
+    for (const s of shown) {
+      const a = agentById(s.agent);
+      const r = el('div', 'row hist');
+      const tag = el('span', 'tag', a.id === 'claude' ? 'claude' : a.id);
+      tag.style.setProperty('--c', a.color);
+      const isOpen = [...panes.values()].some((p) => p.sessionId === s.id);
+      const go = el('button', isOpen ? 'btn solid' : 'btn', isOpen ? 'Go to' : 'Open');
+      go.onclick = () => openFromHistory(s);
+      const t = el('div', 't');
+      t.append(tag, ' ', s.title || a.name + ' session · ' + new Date(s.updated).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+      r.append(el('span', 'no', fmtDate(s.updated)), t, go);
+      r.append(el('div', 'd', [s.branch && '⎇ ' + s.branch, (s.size / 1048576).toFixed(1) + ' MB', s.id.slice(0, 8)].filter(Boolean).join(' · ')));
+      rows.append(r);
+    }
+    if (shown.length < g.list.length) {
+      const more = el('button', 'more', 'Show all ' + g.list.length);
+      more.onclick = () => { showAll.add(k); renderSettings(); };
+      rows.append(more);
+    }
+    body.append(rows);
+  }
+}
+
+// ---------- Usage: tokens per provider / model / project / day, plus limits where the provider writes them ----------
+let usage = null;
+let usageProgress = '';
+window.pty.onUsageProgress((done, total) => { usageProgress = done + ' / ' + total + ' files'; if (settingsTab === 'usage' && !usage) renderSettings(); });
+const fmtN = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
+
+function pageUsage(body) {
+  const rescan = el('button', 'btn', 'Rescan');
+  rescan.onclick = () => { usage = null; usageProgress = ''; renderSettings(); };
+  header(body, 'Usage', 'tokens per provider · from local session files', rescan);
+  if (!usage) {
+    body.append(el('div', 'filter muted', 'Reading session files… ' + usageProgress + ' (first scan reads everything, later scans only new files)'));
+    if (!usage && !pageUsage.busy) {
+      pageUsage.busy = true;
+      window.pty.usageScan().then((u) => { usage = u; pageUsage.busy = false; renderSettings(); });
+    }
+    return;
+  }
+  const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  const prov = {};
+  for (const f of usage) {
+    const P = (prov[f.kind] = prov[f.kind] || { total: 0, today: 0, models: {}, projects: {}, days: {}, limits: null, sessions: 0 });
+    P.sessions++;
+    if (f.limits && (!P.limits || f.limits.at > P.limits.at)) P.limits = f.limits;
+    for (const [day, models] of Object.entries(f.days || {})) {
+      if (day < since) continue;
+      for (const [m, t] of Object.entries(models)) {
+        const n = t.in + t.out + t.cw + t.cr;
+        P.total += n;
+        if (day === today) P.today += n;
+        const M = (P.models[m] = P.models[m] || { in: 0, out: 0, cache: 0 });
+        M.in += t.in; M.out += t.out; M.cache += t.cw + t.cr;
+        P.projects[f.cwd || '?'] = (P.projects[f.cwd || '?'] || 0) + n;
+        P.days[day] = (P.days[day] || 0) + n;
+      }
+    }
+  }
+  const cards = el('div', 'ucards');
+  for (const kind of ['claude', 'codex', 'gemini']) {
+    const a = agentById(kind);
+    const P = prov[kind];
+    const c = el('div', 'ucard');
+    c.style.setProperty('--c', a.color);
+    const h = el('div', 'uh');
+    const tag = el('span', 'tag', a.name);
+    tag.style.setProperty('--c', a.color);
+    h.append(tag, el('span', 'micro', P ? P.sessions + ' sessions' : 'no local data'));
+    c.append(h);
+    if (!P) {
+      c.append(el('p', 'muted', kind === 'gemini' ? 'Gemini CLI does not write token counts to disk that ArkMax can read yet.' : 'No sessions found on this PC.'));
+      cards.append(c);
+      continue;
+    }
+    const big = el('div', 'ubig');
+    big.append(el('b', null, fmtN(P.total)), el('span', 'micro', 'tokens · 30 days'), el('b', 'sm', fmtN(P.today)), el('span', 'micro', 'today'));
+    c.append(big);
+    // 14-day bars
+    const bars = el('div', 'ubars');
+    const days = [...Array(14)].map((_, i) => new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10));
+    const max = Math.max(1, ...days.map((d) => P.days[d] || 0));
+    for (const d of days) {
+      const b = el('span', 'ub');
+      b.style.height = Math.max(2, Math.round(((P.days[d] || 0) / max) * 100)) + '%';
+      b.title = d + ' · ' + fmtN(P.days[d] || 0) + ' tokens';
+      bars.append(b);
+    }
+    c.append(bars, el('div', 'micro ubl', '14 days'));
+    if (P.limits && P.limits.primary) {
+      for (const [lbl, w] of [['primary', P.limits.primary], ['secondary', P.limits.secondary]]) {
+        if (!w) continue;
+        const win = w.window_minutes >= 1440 ? Math.round(w.window_minutes / 1440) + 'd' : Math.round(w.window_minutes / 60) + 'h';
+        const lim = el('div', 'ulim');
+        const fill = el('span', 'f');
+        fill.style.width = Math.min(100, w.used_percent) + '%';
+        const track = el('span', 'tr');
+        track.append(fill);
+        lim.append(el('span', 'micro', win + ' limit'), track, el('b', null, Math.round(w.used_percent) + '%'),
+          el('span', 'micro', w.resets_at ? 'resets ' + new Date(w.resets_at * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''));
+        c.append(lim);
+      }
+      if (P.limits.plan_type) c.append(el('div', 'micro', 'plan: ' + P.limits.plan_type));
+    } else if (kind === 'claude') {
+      c.append(el('div', 'micro unote', 'Plan limits (5h / 7d) are only visible inside Claude Code, so ArkMax shows exact tokens instead.'));
+    }
+    const tbl = el('div', 'utbl');
+    for (const [m, t] of Object.entries(P.models).sort((x, y) => (y[1].in + y[1].out + y[1].cache) - (x[1].in + x[1].out + x[1].cache)).slice(0, 5)) {
+      tbl.append(el('span', 'um', m), el('span', null, fmtN(t.in) + ' in'), el('span', null, fmtN(t.out) + ' out'), el('span', null, fmtN(t.cache) + ' cache'));
+    }
+    c.append(el('div', 'micro', 'models · 30 days'), tbl);
+    const top = Object.entries(P.projects).sort((x, y) => y[1] - x[1]).slice(0, 5);
+    const pt = el('div', 'utbl two');
+    for (const [p, n] of top) pt.append(el('span', 'um', projName(p)), el('span', null, fmtN(n)));
+    c.append(el('div', 'micro', 'top projects · 30 days'), pt);
+    cards.append(c);
+  }
+  body.append(cards);
+}
+
 function pageKeys(body) {
   header(body, 'Shortcuts', 'keyboard');
   const rows = el('div', 'rows');
@@ -1342,7 +1528,7 @@ function snapshotState() {
       panes: ws.panes.map((p) => {
         let scroll = '';
         try { scroll = p.ser.serialize({ scrollback: SAVE_SCROLLBACK }).slice(-200000); } catch { /* disposed */ }
-        return { agent: p.agent, cwd: p.cwd, sessionId: p.sessionId, armed: p.armed, scroll, n: p.n, label: p.label, spawnedBy: p.spawnedBy, lastPrompt: p.lastPrompt };
+        return { agent: p.agent, cwd: p.cwd, sessionId: p.sessionId, armed: p.armed, scroll, n: p.n, label: p.label, spawnedBy: p.spawnedBy, lastPrompt: p.lastPrompt, chatName: p.chatName };
       }),
     })),
   });
@@ -1367,6 +1553,9 @@ async function restoreState(st) {
       const resume = p.agent === 'claude' ? (p.sessionId || p.armed) : p.agent === 'codex' ? p.armed : false;
       const np = await addPane(ws, { agent: p.agent, cwd: p.cwd, resume, restore: p.scroll, sessionId: p.sessionId, armed: p.armed, n: p.n, name: p.label, spawnedBy: p.spawnedBy });
       np.lastPrompt = p.lastPrompt || '';
+      np.chatName = p.chatName || '';
+      // older saves had no chat names: a resumed Claude chat takes its real title from its session file
+      if (!np.chatName && np.sessionId) window.pty.historyTitle(np.sessionId).then((t) => { if (t) learnName(np, t, false); });
     }
     if (ratios && ratios.key === shapeOf(ws.panes.length).join('-')) { ws.ratios = ratios; layoutWs(ws); }
   }

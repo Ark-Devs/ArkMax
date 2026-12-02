@@ -122,7 +122,7 @@ function agentCommand(agent, id, resume, prompt) {
     return '& claude' + r + ' --settings ' + psQuote(claudeSettings(id)) + ' --append-system-prompt-file ' + psQuote(MANUAL) + first;
   }
   if (agent === 'codex') {
-    const base = resume ? '& codex resume --last' : '& codex';
+    const base = typeof resume === 'string' && /^[\w-]+$/.test(resume) ? '& codex resume ' + resume : resume ? '& codex resume --last' : '& codex';
     return base + ' -c tui.notifications=true -c ' + psQuote('developer_instructions=' + CODEX_NOTE) + (resume ? '' : first);
   }
   if (agent && agent !== 'shell') return '& ' + agent;
@@ -193,6 +193,148 @@ ipcMain.handle('dialog:folder', async (_e, start) => {
 ipcMain.handle('inventory', () => inventory());
 ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.on('clip:write', (_e, t) => clipboard.writeText(String(t || '')));
+
+// ---------- history + usage (read-only scan of local Claude Code and Codex sessions) ----------
+const readline = require('readline');
+const CLAUDE_DIR = path.join(os.homedir(), '.claude', 'projects');
+const CODEX_DIR = path.join(os.homedir(), '.codex', 'sessions');
+
+function walk(dir, ext, out = []) {
+  let ents = [];
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of ents) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) walk(f, ext, out);
+    else if (e.name.endsWith(ext)) out.push(f);
+  }
+  return out;
+}
+function headLines(file, bytes = 98304) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(bytes);
+    const n = fs.readSync(fd, buf, 0, bytes, 0);
+    fs.closeSync(fd);
+    return buf.slice(0, n).toString('utf8').split('\n').slice(0, -1);
+  } catch { return []; }
+}
+// What the person typed: apps inject context ahead of it, so take the last text block / last paragraph.
+const textOf = (c) => {
+  const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((x) => x && x.type === 'text' && x.text).map((x) => x.text) : [];
+  const last = parts.length ? parts[parts.length - 1] : '';
+  const paras = last.split(/\n\s*\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith('<'));
+  return paras.length ? paras[paras.length - 1] : last;
+};
+const cleanPrompt = (t) => String(t || '').replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+function claudeSession(file) {
+  let cwd = '', first = '', summary = '', custom = '', started = '', branch = '';
+  for (const l of headLines(file)) {
+    let o; try { o = JSON.parse(l); } catch { continue; }
+    if (o.type === 'summary' && o.summary) summary = o.summary;
+    if (o.customTitle) custom = o.customTitle;
+    if (!cwd && o.cwd) cwd = o.cwd;
+    if (!branch && o.gitBranch && o.gitBranch !== 'HEAD') branch = o.gitBranch;
+    if (!started && o.timestamp) started = o.timestamp;
+    if (!first && o.type === 'user' && !o.isMeta && !o.isSidechain && o.message) {
+      const t = cleanPrompt(textOf(o.message.content));
+      if (t && !t.startsWith('/') && !/^Caveat:/.test(t)) first = t;
+    }
+  }
+  const st = fs.statSync(file);
+  return { agent: 'claude', id: path.basename(file, '.jsonl'), cwd, branch, title: (custom || summary || first || '').slice(0, 140), started, updated: st.mtimeMs, size: st.size };
+}
+function codexSession(file) {
+  let id = '', cwd = '', first = '', started = '';
+  for (const l of headLines(file)) {
+    let o; try { o = JSON.parse(l); } catch { continue; }
+    const p = o.payload || {};
+    if (o.type === 'session_meta') { id = p.id || id; cwd = p.cwd || cwd; started = p.timestamp || o.timestamp || started; }
+    if (!first && o.type === 'response_item' && p.role === 'user') {
+      const t = cleanPrompt(textOf(p.content));
+      if (t && !t.startsWith('<') && !/^#\s*AGENTS\.md/i.test(t)) first = t;
+    }
+  }
+  const st = fs.statSync(file);
+  return { agent: 'codex', id, cwd, branch: '', title: first.slice(0, 140), started, updated: st.mtimeMs, size: st.size };
+}
+ipcMain.handle('history:list', () => [
+  ...walk(CLAUDE_DIR, '.jsonl').filter((f) => !/[\\/]subagents[\\/]/.test(f)).map(claudeSession),
+  ...walk(CODEX_DIR, '.jsonl').map(codexSession),
+].filter((s) => s.id && s.cwd).sort((a, b) => b.updated - a.updated));
+ipcMain.handle('history:title', (_e, id) => {
+  if (!/^[\w-]+$/.test(String(id))) return '';
+  for (const d of fs.readdirSync(CLAUDE_DIR, { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const f = path.join(CLAUDE_DIR, d.name, id + '.jsonl');
+    if (fs.existsSync(f)) return claudeSession(f).title;
+  }
+  return '';
+});
+
+// Usage: tokens per day / model / project from every session file. Cached per file (size + mtime), so a rescan only
+// reads files that changed. Claude streams the same reply more than once, so messages are counted once by id.
+const usageCacheFile = () => path.join(app.getPath('userData'), 'usage-cache.json');
+async function scanFile(file, kind) {
+  const days = {}; // day -> model -> {in, out, cw, cr}
+  const seen = new Set();
+  let cwd = '';
+  let codexTotal = null;
+  let codexModel = '';
+  let limits = null;
+  const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+  for await (const line of rl) {
+    if (!cwd && line.includes('"cwd"')) { try { cwd = JSON.parse(line).cwd || (JSON.parse(line).payload || {}).cwd || ''; } catch { /* partial */ } }
+    if (kind === 'claude') {
+      if (!line.includes('"usage"')) continue;
+      let o; try { o = JSON.parse(line); } catch { continue; }
+      const m = o.message || {};
+      const u = m.usage;
+      if (!u || !m.model || m.model === '<synthetic>') continue;
+      const key = m.id || o.requestId || o.uuid;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const day = String(o.timestamp || '').slice(0, 10);
+      const d = (days[day] = days[day] || {});
+      const t = (d[m.model] = d[m.model] || { in: 0, out: 0, cw: 0, cr: 0 });
+      t.in += u.input_tokens || 0; t.out += u.output_tokens || 0;
+      t.cw += u.cache_creation_input_tokens || 0; t.cr += u.cache_read_input_tokens || 0;
+    } else {
+      if (line.includes('"turn_context"')) { try { codexModel = JSON.parse(line).payload.model || codexModel; } catch { /* skip */ } }
+      if (!line.includes('"token_count"')) continue;
+      let o; try { o = JSON.parse(line); } catch { continue; }
+      const p = o.payload || {};
+      if (p.info && p.info.total_token_usage) codexTotal = { ...p.info.total_token_usage, day: String(o.timestamp || '').slice(0, 10) };
+      if (p.rate_limits) limits = { ...p.rate_limits, at: o.timestamp };
+    }
+  }
+  if (kind === 'codex' && codexTotal) {
+    days[codexTotal.day] = { [codexModel || 'codex']: { in: (codexTotal.input_tokens || 0) - (codexTotal.cached_input_tokens || 0), out: codexTotal.output_tokens || 0, cw: 0, cr: codexTotal.cached_input_tokens || 0 } };
+  }
+  return { cwd, days, limits };
+}
+let usageBusy = null;
+ipcMain.handle('usage:scan', () => {
+  if (usageBusy) return usageBusy;
+  usageBusy = (async () => {
+    let cache = {};
+    try { cache = JSON.parse(fs.readFileSync(usageCacheFile(), 'utf8')); } catch { /* first run */ }
+    const next = {};
+    const files = [
+      ...walk(CLAUDE_DIR, '.jsonl').map((f) => [f, 'claude']),
+      ...walk(CODEX_DIR, '.jsonl').map((f) => [f, 'codex']),
+    ];
+    let done = 0;
+    for (const [f, kind] of files) {
+      let st; try { st = fs.statSync(f); } catch { continue; }
+      const sig = st.size + ':' + st.mtimeMs;
+      next[f] = cache[f] && cache[f].sig === sig ? cache[f] : { sig, kind, ...(await scanFile(f, kind)) };
+      if (++done % 20 === 0) send('usage:progress', done, files.length);
+    }
+    try { fs.writeFileSync(usageCacheFile(), JSON.stringify(next)); } catch { /* read-only disk */ }
+    return Object.values(next);
+  })().finally(() => { usageBusy = null; });
+  return usageBusy;
+});
 
 // ---------- saved workspaces ----------
 const stateFile = () => path.join(app.getPath('userData'), 'workspaces.json');

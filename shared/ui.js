@@ -14,6 +14,7 @@ window.UI = {
     splitDown: 'M3 4h18v16H3zM3 12h18',
     zoom: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
     chev: 'M9 6l6 6-6 6',
+    edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
     pin: 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8',
     search: 'M10 3a7 7 0 100 14 7 7 0 000-14zM21 21l-6-6',
     side: 'M3 4h18v16H3zM9 4v16',
