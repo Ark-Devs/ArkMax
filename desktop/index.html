@@ -36,7 +36,43 @@
   .act.search:focus-within { background: var(--panel); box-shadow: inset 0 0 0 1px var(--faint); }
 
   /* tree: PINNED / PROJECTS > workspaces > chats */
-  .side-label { padding: 14px 18px 6px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .side-label { display: flex; align-items: center; padding: 14px 18px 6px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .side-label .sortb { margin-left: auto; padding: 2px 6px; border: 1px solid var(--line); background: transparent; color: var(--dim); font: inherit; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+  .side-label .sortb:hover { color: var(--fg); border-color: var(--dim); }
+  .side-label .sortb + .sortb { margin-left: 6px; }
+  /* custom project groups */
+  .grow-h { position: relative; display: flex; align-items: center; gap: 8px; height: 34px; margin-top: 8px; padding: 0 8px 0 14px; cursor: pointer; border-top: 1px solid var(--line); }
+  .grow-h:hover { background: var(--panel); }
+  .grow-h .chev { width: 11px; height: 11px; color: var(--faint); flex: none; transform: rotate(90deg); transition: transform .15s var(--ease); }
+  .grow-h.closed .chev { transform: none; }
+  .grow-h .gico { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--c); background: transparent; color: var(--c); font-size: 12px; line-height: 1; cursor: pointer; flex: none; }
+  .grow-h .gico:hover { background: var(--c); color: var(--bg); }
+  .grow-h .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); text-transform: uppercase; font-size: 13px; letter-spacing: .02em; color: var(--c); }
+  .grow-h .cnt { color: var(--faint); font-size: 10px; font-weight: 700; }
+  .grow-h .acts { display: none; gap: 2px; }
+  .grow-h:hover .acts { display: flex; }
+  .grow-h:hover .cnt { display: none; }
+  .gbody { position: relative; margin-left: 24px; box-shadow: inset 2px 0 0 var(--gc); }
+  .gbody .prow { padding-left: 8px; }
+  .prow .picon { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; background: transparent; font-size: 12px; line-height: 1; cursor: pointer; flex: none; }
+  .prow .picon:hover { border-color: var(--line); background: var(--panel-2); }
+  .prow[style*="--pc"] .pname { color: var(--pc); }
+  .dragging { opacity: .4; }
+  .prow.dropon, .grow-h.dropon { box-shadow: inset 0 2px 0 var(--fg); }
+  .grow-h.dropon { background: var(--panel); }
+  .side-label.dropon { color: var(--fg); box-shadow: inset 0 -1px 0 var(--fg); }
+  .pop .sep { height: 1px; margin: 6px 0; background: var(--line); }
+  .gbody .side-empty { padding: 8px 12px; }
+  .pop { position: fixed; z-index: 100; min-width: 200px; max-height: 60vh; overflow: auto; padding: 6px; background: var(--panel-2); border: 1px solid var(--line); box-shadow: 6px 6px 0 rgba(0,0,0,.5); }
+  .pop .ph { padding: 6px 8px 4px; }
+  .pop .pi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .pop .pi:hover { background: var(--panel); }
+  .pop .pi.on { background: var(--panel); box-shadow: inset 2px 0 0 var(--fg); }
+  .pop .pg { width: 14px; text-align: center; color: var(--dim); }
+  .pop .pgrid { display: grid; grid-template-columns: repeat(8, 26px); gap: 4px; padding: 4px 8px 8px; }
+  .pop .pc { width: 26px; height: 26px; border: 1px solid var(--line); background: transparent; font-size: 13px; cursor: pointer; }
+  .pop .pc.on { border-color: var(--fg); }
+  .pop .pc:hover { border-color: var(--dim); }
   .side-empty { padding: 10px 18px; color: var(--dim); }
   .prow, .wrow, .crow { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding-right: 8px; cursor: pointer; min-width: 0; }
   .prow:hover, .wrow:hover, .crow:hover { background: var(--panel); }
@@ -52,6 +88,9 @@
   .wrow.active { background: var(--panel-2); }
   .wrow.active::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); }
   .wrow.input { background: rgba(255, 42, 42, .08); }
+  .wrow.dormant { color: var(--dim); font-weight: 500; }
+  .wrow.dormant .sdot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); opacity: .6; }
+  .wrow.dormant:hover { color: var(--fg); }
   .wname.unnamed { color: var(--dim); }
   .mini { display: flex; gap: 2px; flex: none; }
   .mini .mt { height: 14px; padding: 0 3px; background: var(--c); color: #0B0B0B; font: 800 9px/14px var(--font-mono); text-transform: uppercase; }

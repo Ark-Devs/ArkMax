@@ -191,7 +191,34 @@ ipcMain.handle('dialog:folder', async (_e, start) => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('inventory', () => inventory());
-ipcMain.handle('clip:read', () => clipboard.readText());
+// Paste: files copied in Explorer -> their paths; text -> text; an image (screenshot) -> saved PNG path,
+// which Claude Code and Codex attach as an image.
+// Electron only exposes the first copied file, so ask Windows for the whole list when there is one.
+function clipFiles() {
+  const one = clipboard.read('FileNameW').replace(/\0/g, '');
+  if (!one) return Promise.resolve([]);
+  return new Promise((res) => {
+    require('child_process').execFile('powershell.exe', ['-NoProfile', '-STA', '-Command',
+      '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::GetFileDropList() | ForEach-Object { $_ }'],
+    { windowsHide: true, timeout: 5000 }, (err, out) => {
+      const list = String(out || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      res(list.length ? list : [one]);
+    });
+  });
+}
+ipcMain.handle('clip:read', async () => {
+  const files = await clipFiles();
+  if (files.length) return { files };
+  const text = clipboard.readText();
+  if (text) return { text };
+  const img = clipboard.readImage();
+  if (img.isEmpty()) return {};
+  const dir = path.join(os.tmpdir(), 'arkmax-paste');
+  fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, 'image-' + Date.now() + '.png');
+  fs.writeFileSync(f, img.toPNG());
+  return { files: [f] };
+});
 ipcMain.on('clip:write', (_e, t) => clipboard.writeText(String(t || '')));
 
 // ---------- history + usage (read-only scan of local Claude Code and Codex sessions) ----------
@@ -258,15 +285,30 @@ function codexSession(file) {
   const st = fs.statSync(file);
   return { agent: 'codex', id, cwd, branch: '', title: first.slice(0, 140), started, updated: st.mtimeMs, size: st.size };
 }
-ipcMain.handle('history:list', () => [
-  ...walk(CLAUDE_DIR, '.jsonl').filter((f) => !/[\\/]subagents[\\/]/.test(f)).map(claudeSession),
-  ...walk(CODEX_DIR, '.jsonl').map(codexSession),
-].filter((s) => s.id && s.cwd).sort((a, b) => b.updated - a.updated));
+// The Claude desktop app keeps its own chat titles (the names in its sidebar) next to the CLI session id.
+const APP_SESSIONS = path.join(process.env.APPDATA || '', 'Claude', 'claude-code-sessions');
+function appTitles() {
+  const m = new Map();
+  for (const f of walk(APP_SESSIONS, '.json')) {
+    try { const o = JSON.parse(fs.readFileSync(f, 'utf8')); if (o.cliSessionId && o.title) m.set(o.cliSessionId, o.title); } catch { /* skip */ }
+  }
+  return m;
+}
+const isScratch = (cwd) => /[\\/]Claude[\\/]scratch-workspaces[\\/]/i.test(cwd); // the app's "No folder" chats
+ipcMain.handle('history:list', () => {
+  const titles = appTitles();
+  return [
+    ...walk(CLAUDE_DIR, '.jsonl').filter((f) => !/[\\/]subagents[\\/]/.test(f)).map(claudeSession),
+    ...walk(CODEX_DIR, '.jsonl').map(codexSession),
+  ].filter((s) => s.id && s.cwd)
+    .map((s) => ({ ...s, title: titles.get(s.id) || s.title, noFolder: isScratch(s.cwd) }))
+    .sort((a, b) => b.updated - a.updated);
+});
 ipcMain.handle('history:title', (_e, id) => {
   if (!/^[\w-]+$/.test(String(id))) return '';
   for (const d of fs.readdirSync(CLAUDE_DIR, { withFileTypes: true }).filter((e) => e.isDirectory())) {
     const f = path.join(CLAUDE_DIR, d.name, id + '.jsonl');
-    if (fs.existsSync(f)) return claudeSession(f).title;
+    if (fs.existsSync(f)) return appTitles().get(id) || claudeSession(f).title;
   }
   return '';
 });

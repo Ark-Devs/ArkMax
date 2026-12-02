@@ -53,12 +53,22 @@ function closeGroup(ws) {
 function closeWorkspace(ws) {
   ws.el.remove();
   workspaces.splice(workspaces.indexOf(ws), 1);
-  if (activeWs === ws) selectWs(workspaces[0] || null);
+  if (activeWs === ws) selectWs(firstLive());
   renderTabs();
   announce();
 }
 
+const firstLive = () => workspaces.find((w) => !w.dormant) || null; // auto-selection must not resume an imported chat
+// Imported chats sit dormant (no process) until opened; opening resumes that exact chat as the workspace's pane.
+function wake(ws) {
+  if (!ws || !ws.dormant) return;
+  const d = ws.dormant;
+  ws.dormant = null;
+  addPane(ws, { agent: d.agent, cwd: d.cwd, resume: d.id, sessionId: d.agent === 'claude' ? d.id : '', chatName: shorten(d.title || '') });
+}
+
 function selectWs(ws, pick) { // pick: the pane to focus (else the last focused one in that workspace)
+  if (ws && ws.dormant) setTimeout(() => wake(ws));
   activeWs = ws;
   for (const w of workspaces) w.el.classList.toggle('active', w === ws);
   $('#empty').classList.toggle('on', !ws);
@@ -480,6 +490,7 @@ function flashNote(ws, text) {
   setTimeout(() => t.classList.add('out'), 3800);
   setTimeout(() => t.remove(), 4300);
 }
+const toast = (text) => activeWs && flashNote(activeWs, text);
 
 // Phone "fit" mode: the phone asks for a phone-sized grid (like a small tmux client); the agent redraws to fit.
 function claimRemote(p, cols, rows) {
@@ -632,35 +643,197 @@ function projectGroups() {
     if (!groups.has(key)) groups.set(key, { key, path: ws.project, list: [] });
     groups.get(key).list.push(ws);
   }
-  return [...groups.values()];
+  const out = [...groups.values()];
+  const recent = (g) => Math.max(...g.list.map((w) => (w.dormant ? w.dormant.updated : Date.now()))); // open workspaces count as now
+  const name = (g) => projName(g.path).toLowerCase();
+  const ord = (g) => { const o = (projMeta[g.key] || {}).order; return o == null ? 1e9 : o; };
+  if (projSort === 'custom') out.sort((a, b) => ord(a) - ord(b) || recent(b) - recent(a));
+  else if (projSort === 'recent') out.sort((a, b) => recent(b) - recent(a));
+  else if (projSort === 'name') out.sort((a, b) => name(a).localeCompare(name(b)));
+  else if (projSort === 'chats') out.sort((a, b) => b.list.length - a.list.length);
+  return out;
 }
-const matches = (ws) => !sideFilter ||
-  [wsTitle(ws), projName(ws.project), ...ws.panes.map(paneLabel)].join(' ').toLowerCase().includes(sideFilter);
+const SORTS = { recent: 'Last updated', name: 'Name', chats: 'Most chats', custom: 'Custom (drag)' };
+const SHOWS = { all: 'All chats', open: 'Open only (hide imported)' };
+let projSort = store.get('projSort', 'recent');
+let showMode = store.get('showMode', 'all');
+
+// Drag a project onto another (reorder / join its group), onto a group header (move in), or onto "Projects" (ungroup).
+// Drag a group header onto another to reorder groups. Any drag switches sorting to Custom.
+let dragging = null; // {proj: key} | {pg: id}
+function makeDraggable(row, data) {
+  row.draggable = true;
+  row.addEventListener('dragstart', (e) => { dragging = data; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); row.classList.add('dragging'); });
+  row.addEventListener('dragend', () => { dragging = null; renderTabs(); });
+}
+function dropTarget(row, onDrop) {
+  row.addEventListener('dragover', (e) => { if (!dragging) return; e.preventDefault(); e.stopPropagation(); row.classList.add('dropon'); });
+  row.addEventListener('dragleave', () => row.classList.remove('dropon'));
+  row.addEventListener('drop', (e) => { if (!dragging) return; e.preventDefault(); e.stopPropagation(); const d = dragging; dragging = null; onDrop(d); renderTabs(); });
+}
+function moveProject(key, beforeKey, groupId) { // groupId: target group id, or null = ungrouped
+  const flat = sections().flatMap((s) => s.projs.map((g) => g.key)).filter((k) => k !== key);
+  const i = beforeKey ? flat.indexOf(beforeKey) : -1;
+  flat.splice(i < 0 ? flat.length : i, 0, key);
+  flat.forEach((k, n) => { (projMeta[k] || (projMeta[k] = {})).order = n; });
+  const m = projMeta[key];
+  if (groupId) m.group = groupId; else delete m.group;
+  projSort = 'custom'; store.set('projSort', projSort);
+  saveProj();
+}
+function moveGroup(id, beforeId) {
+  const from = pgroups.findIndex((p) => p.id === id);
+  const [pg] = pgroups.splice(from, 1);
+  const to = pgroups.findIndex((p) => p.id === beforeId);
+  pgroups.splice(to < 0 ? pgroups.length : to, 0, pg);
+  savePg();
+}
+function sectionMenu(anchor) {
+  popMenu(anchor, (m, close) => {
+    const pick = (fn) => () => { fn(); close(); renderTabs(); };
+    m.append(el('div', 'micro ph', 'Sort projects by'));
+    for (const [k, v] of Object.entries(SORTS)) m.append(popItem(v, pick(() => { projSort = k; store.set('projSort', k); }), projSort === k ? '✓' : '', null, projSort === k));
+    m.append(el('div', 'micro ph', 'Show'));
+    for (const [k, v] of Object.entries(SHOWS)) m.append(popItem(v, pick(() => { showMode = k; store.set('showMode', k); }), showMode === k ? '✓' : '', null, showMode === k));
+    m.append(el('div', 'sep'), popItem('New group', () => { close(); newGroup([]); }, '+'));
+    m.append(popItem('Collapse all projects', pick(() => { for (const g of projectGroups()) (projMeta[g.key] || (projMeta[g.key] = {})).collapsed = true; saveProj(); }), '▸'));
+    m.append(popItem('Reset to defaults', pick(() => { projSort = 'recent'; showMode = 'all'; store.set('projSort', projSort); store.set('showMode', showMode); for (const v of Object.values(projMeta)) delete v.order; saveProj(); }), '↺'));
+  });
+}
+const matches = (ws) => !(ws.dormant && showMode === 'open') && (!sideFilter ||
+  [wsTitle(ws), projName(ws.project), ...ws.panes.map(paneLabel)].join(' ').toLowerCase().includes(sideFilter));
+const filtering = () => !!sideFilter || showMode !== 'all';
+// ---------- custom groups of projects (your own sections, each with a glyph and a color) ----------
+const GLYPHS = ['◆', '●', '▲', '■', '★', '✦', '⬢', '◉', '⚑', '⚡', '♥', '☀', '⌘', '✚', '☰', '♦'];
+const GCOLORS = ['#FF5A1F', '#22D3A6', '#3B82F6', '#A855F7', '#FACC15', '#F43F5E', '#14B8A6', '#EAEAEA'];
+const pgroups = store.get('pgroups', []); // [{id, name, icon, color, collapsed}]
+const savePg = () => store.set('pgroups', pgroups);
+function sections() { // [{pg, projs}] : each custom group, then the ungrouped projects (pg = null)
+  const all = projectGroups();
+  const gid = (g) => { const id = (projMeta[g.key] || {}).group; return pgroups.some((p) => p.id === id) ? id : null; };
+  const pin = (g) => !!(projMeta[g.key] || {}).pinned;
+  return [...pgroups.map((pg) => ({ pg, projs: all.filter((g) => !pin(g) && gid(g) === pg.id) })), { pg: null, projs: all.filter((g) => !pin(g) && !gid(g)) }];
+}
+const pinnedProjects = () => projectGroups().filter((g) => (projMeta[g.key] || {}).pinned);
+function newGroup(projKeys) {
+  const n = pgroups.length;
+  const pg = { id: 'g' + Date.now().toString(36), name: 'Group ' + (n + 1), icon: GLYPHS[n % GLYPHS.length], color: GCOLORS[n % GCOLORS.length], collapsed: false };
+  pgroups.push(pg);
+  for (const k of projKeys) (projMeta[k] || (projMeta[k] = {})).group = pg.id;
+  savePg(); saveProj(); renderTabs();
+  setTimeout(() => renameRow($('#tabs [data-pg="' + pg.id + '"]')));
+}
+// small anchored menu; closes on any outside click
+function popMenu(anchor, fill) {
+  document.querySelector('.pop')?.remove();
+  const m = el('div', 'pop');
+  const close = () => m.remove();
+  fill(m, close);
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8)) + 'px';
+  setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!m.contains(e.target)) { close(); document.removeEventListener('mousedown', off); } }));
+}
+const popItem = (label, fn, glyph, color, on) => {
+  const b = el('button', 'pi' + (on ? ' on' : ''));
+  const g = el('span', 'pg', glyph || '');
+  if (color) g.style.color = color;
+  b.append(g, el('span', null, label));
+  b.onclick = (e) => { e.stopPropagation(); fn(); };
+  return b;
+};
+function groupMenu(anchor, key) {
+  popMenu(anchor, (m, close) => {
+    const cur = (projMeta[key] || {}).group;
+    m.append(el('div', 'micro ph', 'Move project to'));
+    for (const pg of pgroups) m.append(popItem(pg.name, () => { (projMeta[key] || (projMeta[key] = {})).group = pg.id; saveProj(); close(); renderTabs(); }, pg.icon, pg.color, cur === pg.id));
+    if (cur) m.append(popItem('No group', () => { delete projMeta[key].group; saveProj(); close(); renderTabs(); }, '○'));
+    m.append(popItem('New group…', () => { close(); newGroup([key]); }, '+'));
+  });
+}
+function styleMenu(anchor, pg, save = savePg, clear) { // pick a glyph and color (groups and projects)
+  popMenu(anchor, (m, close) => {
+    const set = (k, v) => () => { pg[k] = v; if (!pg.color) pg.color = GCOLORS[0]; save(); close(); renderTabs(); };
+    m.append(el('div', 'micro ph', 'Icon'));
+    const gl = el('div', 'pgrid');
+    for (const g of GLYPHS) { const b = el('button', 'pc' + (g === pg.icon ? ' on' : ''), g); b.style.color = pg.color || 'var(--fg)'; b.onclick = set('icon', g); gl.append(b); }
+    m.append(gl, el('div', 'micro ph', 'Color'));
+    const cl = el('div', 'pgrid');
+    for (const c of GCOLORS) { const b = el('button', 'pc sw' + (c === pg.color ? ' on' : '')); b.style.background = c; b.onclick = set('color', c); cl.append(b); }
+    m.append(cl);
+    if (clear) m.append(popItem('Default folder icon', () => { clear(); save(); close(); renderTabs(); }, '↺'));
+  });
+}
+function groupRow(pg, projs) {
+  const r = el('div', 'grow-h' + (pg.collapsed ? ' closed' : ''));
+  r.dataset.pg = pg.id;
+  r.style.setProperty('--c', pg.color);
+  const chev = UI.icon('chev');
+  chev.classList.add('chev');
+  const ic = el('button', 'gico', pg.icon);
+  ic.title = 'Change icon and color';
+  ic.onclick = (e) => { e.stopPropagation(); styleMenu(ic, pg); };
+  const acts = el('span', 'acts');
+  acts.append(rowBtn('edit', 'Rename group', () => renameRow(r)),
+    rowBtn('x', 'Remove group (its projects stay)', () => { pgroups.splice(pgroups.indexOf(pg), 1); savePg(); renderTabs(); }));
+  r.append(chev, ic, el('span', 'gname', pg.name), el('span', 'cnt', String(projs.length)), acts);
+  r.onclick = () => { pg.collapsed = !pg.collapsed; savePg(); renderTabs(); };
+  makeDraggable(r, { pg: pg.id });
+  dropTarget(r, (d) => { if (d.pg && d.pg !== pg.id) moveGroup(d.pg, pg.id); if (d.proj) moveProject(d.proj, null, pg.id); });
+  return r;
+}
+
 // what Ctrl+1..9 counts: the workspaces you can see, top to bottom
 function sidebarOrder() {
   const out = workspaces.filter((w) => w.pinned);
-  for (const g of projectGroups()) if (!(projMeta[g.key] || {}).collapsed) out.push(...g.list.filter((w) => !w.pinned));
+  for (const g of pinnedProjects()) if (!(projMeta[g.key] || {}).collapsed) out.push(...g.list.filter((w) => !w.pinned));
+  for (const s of sections()) if (!s.pg || !s.pg.collapsed) for (const g of s.projs) if (!(projMeta[g.key] || {}).collapsed) out.push(...g.list.filter((w) => !w.pinned));
   return out;
 }
 
 function renderTabs() {
-  if (renaming) return;
+  if (renaming || dragging) return; // re-drawing mid-drag would cancel the drag
   scheduleSave(); // every structural change (open, close, rename, cwd, status) is saved
   const box = $('#tabs');
   box.replaceChildren();
   $('#wsCount').textContent = String(workspaces.length).padStart(2, '0');
   const pinned = workspaces.filter((w) => w.pinned && matches(w));
-  if (pinned.length) {
-    box.append(el('div', 'side-label', 'Pinned'));
-    for (const ws of pinned) box.append(...wsRows(ws, 0));
+  const pinP = pinnedProjects();
+  if (pinned.length || pinP.length) box.append(el('div', 'side-label', 'Pinned'));
+  for (const ws of pinned) box.append(...wsRows(ws, 0));
+  const pl = el('div', 'side-label', 'Projects');
+  const sortBtn = el('button', 'sortb', SORTS[projSort].split(' (')[0]);
+  sortBtn.title = 'Sort, filter and group projects';
+  sortBtn.onclick = (e) => { e.stopPropagation(); sectionMenu(sortBtn); };
+  const addG = el('button', 'sortb', '+ Group');
+  addG.title = 'New custom group for projects';
+  addG.onclick = () => newGroup([]);
+  pl.append(addG, sortBtn);
+  dropTarget(pl, (d) => { if (d.proj) moveProject(d.proj, null, null); }); // drop here = take it out of its group
+  const projRows = (projs, into) => {
+    for (const g of projs) {
+      const list = g.list.filter((w) => !w.pinned && matches(w));
+      if (filtering() && !list.length) continue;
+      into.append(projectRow(g, list));
+      if (!(projMeta[g.key] || {}).collapsed || sideFilter) for (const ws of list) into.append(...wsRows(ws, 1));
+    }
+  };
+  projRows(pinP, box);
+  const secs = sections();
+  for (const { pg, projs } of secs.filter((s) => s.pg)) {
+    if (filtering() && !projs.some((g) => g.list.some(matches))) continue;
+    box.append(groupRow(pg, projs));
+    if (!pg.collapsed || sideFilter) {
+      const body = el('div', 'gbody');
+      body.style.setProperty('--gc', pg.color);
+      projRows(projs, body);
+      if (!projs.length) body.append(el('div', 'side-empty', 'Empty. Use a project’s group button to move it here.'));
+      box.append(body);
+    }
   }
-  box.append(el('div', 'side-label', 'Projects'));
-  for (const g of projectGroups()) {
-    const list = g.list.filter((w) => !w.pinned && matches(w));
-    if (sideFilter && !list.length) continue;
-    box.append(projectRow(g, list));
-    if (!(projMeta[g.key] || {}).collapsed || sideFilter) for (const ws of list) box.append(...wsRows(ws, 1));
-  }
+  box.append(pl);
+  projRows(secs[secs.length - 1].projs, box);
   if (!workspaces.length) box.append(el('div', 'side-empty', 'No workspaces yet. Ctrl+Shift+T starts one.'));
   renderCrumb();
 }
@@ -686,7 +859,12 @@ function projectRow(g, list) {
   chev.classList.add('chev');
   const name = el('span', 'pname', projName(g.path));
   const st = worst(g.list.flatMap((w) => w.panes.map((p) => p.status)));
-  r.append(chev, UI.icon('folder'), name, el('span', 'cnt', String(g.list.length)));
+  const ic = el('button', 'picon');
+  if (meta.icon) { ic.textContent = meta.icon; ic.style.color = meta.color; } else ic.append(UI.icon('folder'));
+  ic.title = 'Change icon and color';
+  ic.onclick = (e) => { e.stopPropagation(); styleMenu(ic, meta, saveProj, () => { delete meta.icon; delete meta.color; }); };
+  if (meta.color) r.style.setProperty('--pc', meta.color);
+  r.append(chev, ic, name, el('span', 'cnt', String(g.list.length)));
   if (st === 'input' || st === 'running') r.append(statusDot(st)); // a collapsed project still shows red / green
   const acts = el('span', 'acts');
   acts.append(rowBtn('plus', 'New workspace in ' + projName(g.path), () => newWorkspace({ project: g.path, cwd: g.path })));
@@ -696,7 +874,10 @@ function projectRow(g, list) {
   r.append(acts);
   r.onclick = () => { meta.collapsed = !meta.collapsed; saveProj(); renderTabs(); };
   r.dataset.proj = g.key;
-  acts.prepend(rowBtn('edit', 'Rename project', () => renameRow(r)));
+  acts.prepend(rowBtn('pin', meta.pinned ? 'Unpin project' : 'Pin project to top', () => { meta.pinned = !meta.pinned; saveProj(); renderTabs(); }, meta.pinned ? 'on' : ''),
+    rowBtn('edit', 'Rename project', () => renameRow(r)), rowBtn('group', 'Move to a group', (b) => groupMenu(b, g.key)));
+  makeDraggable(r, { proj: g.key });
+  dropTarget(r, (d) => { if (d.proj && d.proj !== g.key) moveProject(d.proj, g.key, (projMeta[g.key] || {}).group || null); });
   return r;
 }
 
@@ -715,16 +896,17 @@ function closeProject(g, meta) {
 function wsRows(ws, level) {
   const open = ws === activeWs || ws.open;
   const st = wsStatus(ws);
-  const r = el('div', 'wrow lv' + level + (ws === activeWs ? ' active' : '') + (st === 'input' ? ' input' : ''));
+  const r = el('div', 'wrow lv' + level + (ws === activeWs ? ' active' : '') + (st === 'input' ? ' input' : '') + (ws.dormant ? ' dormant' : ''));
   r.dataset.ws = ws.id;
-  r.style.setProperty('--c', wsAgent(ws).color);
+  r.style.setProperty('--c', (ws.dormant ? agentById(ws.dormant.agent) : wsAgent(ws)).color);
+  if (ws.dormant) r.title = 'Imported chat · click to resume it · ' + new Date(ws.dormant.updated).toLocaleString();
   const chev = UI.icon('chev');
   chev.classList.add('chev');
   if (open) chev.classList.add('open');
   chev.onclick = (e) => { e.stopPropagation(); ws.open = !open; if (ws === activeWs && open) ws.open = false; renderTabs(); };
   const name = el('span', 'wname' + (ws.custom || ws.auto ? '' : ' unnamed'), wsTitle(ws));
   const tags = el('span', 'mini');
-  for (const a of (ws.panes.length ? wsAgents(ws) : [])) {
+  for (const a of (ws.panes.length ? wsAgents(ws) : ws.dormant ? [agentById(ws.dormant.agent)] : [])) {
     const t = el('span', 'mt', a.id === 'shell' ? 'sh' : a.id.slice(0, 2));
     t.style.setProperty('--c', a.color);
     t.title = a.name;
@@ -742,7 +924,7 @@ function wsRows(ws, level) {
   r.onauxclick = (e) => { if (e.button === 1) closeGroup(ws); }; // middle-click, like browser tabs
   const rows = [r];
   if (open) {
-    if (!ws.panes.length) rows.push(el('div', 'crow lv' + (level + 1) + ' muted', 'choosing agent…'));
+    if (!ws.panes.length) rows.push(el('div', 'crow lv' + (level + 1) + ' muted', ws.dormant ? 'resuming…' : 'choosing agent…'));
     for (const p of ws.panes) {
       const a = agentById(p.agent);
       const c = el('div', 'crow lv' + (level + 1) + (p === focusedPane ? ' on' : '') + (p.status === 'input' ? ' input' : ''));
@@ -791,12 +973,15 @@ function renameRow(row) {
     const meta = projMeta[row.dataset.proj] || (projMeta[row.dataset.proj] = {});
     const g = projectGroups().find((x) => x.key === row.dataset.proj);
     inlineEdit(row.querySelector('.pname'), projName(g && g.path), (v) => { meta.name = v; saveProj(); });
+  } else if (row.dataset.pg) {
+    const pg = pgroups.find((x) => x.id === row.dataset.pg);
+    if (pg) inlineEdit(row.querySelector('.gname'), pg.name, (v) => { if (v) pg.name = v; savePg(); });
   }
 }
 $('#tabs').addEventListener('dblclick', (e) => {
   if (e.target.closest('button, input')) return;
   e.preventDefault();
-  renameRow(e.target.closest('[data-pane], [data-ws], [data-proj]'));
+  renameRow(e.target.closest('[data-pane], [data-ws], [data-proj], [data-pg]'));
 });
 
 $('#sideSearch').addEventListener('input', (e) => { sideFilter = e.target.value.trim().toLowerCase(); renderTabs(); });
@@ -849,9 +1034,24 @@ const SHORTCUTS = [
 ];
 
 // ---------- clipboard ----------
+// Paths go in quoted when they have spaces; agents turn image paths into attachments.
+const quotePaths = (list) => list.map((f) => (/\s/.test(f) ? '"' + f + '"' : f)).join(' ') + ' ';
 function paste(p) {
-  window.pty.clipRead().then((t) => { if (t && p) p.term.paste(t); }); // term.paste honors bracketed-paste mode
+  window.pty.clipRead().then((c) => {
+    if (!p || !c) return;
+    if (c.files) p.term.paste(quotePaths(c.files));
+    else if (c.text) p.term.paste(c.text); // term.paste honors bracketed-paste mode
+  });
 }
+// Drop files from Explorer onto a pane: their paths are typed in, like a paste
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault(); // never navigate the app to a dropped file
+  const box = e.target.closest && e.target.closest('.pane');
+  const p = box && [...panes.values()].find((x) => x.el === box);
+  const files = [...(e.dataTransfer.files || [])].map((f) => window.pty.filePath(f)).filter(Boolean);
+  if (p && files.length) { p.term.paste(quotePaths(files)); focusPane(p); p.term.focus(); }
+});
 function copySel(p) {
   const s = p.term.getSelection();
   if (s) { window.pty.clipWrite(s); p.term.clearSelection(); }
@@ -927,8 +1127,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.target === document.body || e.target.id === 'remote') keyHandler(e);
 });
 function cycle(n) {
-  if (!workspaces.length) return;
-  selectWs(workspaces[(workspaces.indexOf(activeWs) + n + workspaces.length) % workspaces.length]);
+  const live = workspaces.filter((w) => !w.dormant || w === activeWs); // cycling never wakes imported chats
+  if (!live.length) return;
+  selectWs(live[(live.indexOf(activeWs) + n + live.length) % live.length]);
 }
 
 $('#newTab').prepend(UI.icon('plus'));
@@ -1353,20 +1554,49 @@ function openFromHistory(s) {
   closeSettings();
   const open = [...panes.values()].find((p) => p.sessionId === s.id);
   if (open) return selectWs(open.ws, open); // already open: just go there
-  const ws = newWorkspace({ agent: s.agent, cwd: s.cwd, project: s.cwd, resume: s.id, sessionId: s.agent === 'claude' ? s.id : '', chatName: shorten(s.title || '') });
+  const dormant = workspaces.find((w) => w.dormant && w.dormant.id === s.id);
+  if (dormant) return selectWs(dormant); // in the sidebar, not started yet: wake it
+  const ws =newWorkspace({ agent: s.agent, cwd: s.cwd, project: s.cwd, resume: s.id, sessionId: s.agent === 'claude' ? s.id : '', chatName: shorten(s.title || '') });
   if (s.title) ws.auto = shorten(s.title);
   renderTabs();
 }
 
+const projOf = (s) => (s.noFolder ? 'No folder' : s.cwd); // Claude app chats started without a folder share one project, like in the app
+// Every Claude/Codex chat becomes a dormant workspace in its project; each id is imported once, so a chat you close stays closed.
+function importChats(list, force) {
+  const seen = new Set(store.get('imported', []));
+  for (const p of panes.values()) if (p.sessionId) seen.add(p.sessionId);
+  for (const w of workspaces) if (w.dormant) seen.add(w.dormant.id);
+  const fresh = list.filter((s) => force ? ![...panes.values()].some((p) => p.sessionId === s.id) && !workspaces.some((w) => w.dormant && w.dormant.id === s.id) : !seen.has(s.id));
+  for (const s of fresh.sort((a, b) => b.updated - a.updated)) {
+    const ws = makeWs('', s.cwd, { project: projOf(s), auto: shorten(s.title || '') || (agentById(s.agent).name + ' · ' + fmtDate(s.updated)) });
+    ws.dormant = { agent: s.agent, id: s.id, cwd: s.cwd, title: s.title || '', updated: s.updated };
+    workspaces.push(ws);
+    const k = projKey(projOf(s));
+    if (s.noFolder && !projMeta[k]) projMeta[k] = { name: 'No folder' };
+    else if (!projMeta[k] &&!workspaces.some((w) => w !== ws && !w.dormant && projKey(w.project) === k)) projMeta[k] = { collapsed: true };
+    seen.add(s.id);
+  }
+  store.set('imported', [...seen]);
+  saveProj();
+  if (fresh.length) { renderTabs(); scheduleSave(); }
+  return fresh.length;
+}
+const notImported = () => (hist || []).filter((s) => ![...panes.values()].some((p) => p.sessionId === s.id) && !workspaces.some((w) => w.dormant && w.dormant.id === s.id));
+
 function pageHistory(body) {
-  header(body, 'Import', 'claude code + codex history · read from this pc', el('span', 'micro', hist ? hist.length + ' sessions' : 'scanning…'));
+  const missing = hist ? notImported() : [];
+  const addAll = el('button', 'btn solid', missing.length ? 'Add all to sidebar (' + missing.length + ')' : 'All in sidebar');
+  addAll.disabled = !missing.length;
+  addAll.onclick = () => { const n = importChats(missing, true); toast(n + ' chats added to the sidebar'); renderSettings(); };
+  header(body, 'Import', 'claude code + codex history · every chat sits in the sidebar, click one to resume it', hist ? addAll : el('span', 'micro', 'scanning…'));
   if (!hist) { window.pty.historyList().then((h) => { hist = h; renderSettings(); }); return; }
   filterBox(body, 'Search history by title or folder…');
   const groups = new Map();
   for (const s of hist) {
     if (!match(s.title, s.cwd, s.agent)) continue;
-    const k = projKey(s.cwd);
-    if (!groups.has(k)) groups.set(k, { path: s.cwd, list: [] });
+    const k = projKey(projOf(s));
+    if (!groups.has(k)) groups.set(k, { path: s.cwd, name: s.noFolder ? 'No folder' : projName(s.cwd), list: [] });
     groups.get(k).list.push(s);
   }
   if (!groups.size) { body.append(el('div', 'filter muted', 'Nothing found.')); return; }
@@ -1374,7 +1604,7 @@ function pageHistory(body) {
     const gh = el('div', 'group hist-g');
     const openProj = el('button', 'btn', 'New workspace here');
     openProj.onclick = () => { closeSettings(); newWorkspace({ project: g.path, cwd: g.path }); };
-    gh.append(UI.icon('folder'), el('span', 'hn', projName(g.path)), el('span', 'micro', g.list.length + ' · ' + UI.shortPath(g.path, host.home)), openProj);
+    gh.append(UI.icon('folder'), el('span', 'hn', g.name), el('span', 'micro', g.list.length + ' · ' + UI.shortPath(g.path, host.home)), openProj);
     body.append(gh);
     const rows = el('div', 'rows');
     const shown = filterText || showAll.has(k) ? g.list : g.list.slice(0, 5);
@@ -1522,7 +1752,8 @@ function snapshotState() {
   return JSON.stringify({
     version: 1,
     active: Math.max(0, workspaces.indexOf(activeWs)),
-    workspaces: workspaces.filter((ws) => ws.panes.length).map((ws) => ({
+    workspaces: workspaces.filter((ws) => ws.panes.length || ws.dormant).map((ws) => ({
+      dormant: ws.dormant || null,
       num: ws.num, custom: ws.custom, auto: ws.auto, ratios: ws.ratios, notes: ws.notes, allowAgents: ws.allowAgents,
       project: ws.project, pinned: ws.pinned,
       panes: ws.panes.map((p) => {
@@ -1548,6 +1779,7 @@ async function restoreState(st) {
     const ws = makeWs(w.custom, host.home, { ...w, project: w.project || (w.panes[0] && w.panes[0].cwd) || host.home }); // 0.5 saves had no project: use the first pane's folder
     workspaces.push(ws); // saved newest-first already
     const ratios = w.ratios; // addPane re-tiles as panes arrive; put the saved sizes back once all are in
+    if (w.dormant) { ws.dormant = w.dormant; continue; } // imported chat, still not opened
     for (const p of w.panes) {
       // Claude: reopen the exact chat by id, or its latest one in that folder; Codex: its last session
       const resume = p.agent === 'claude' ? (p.sessionId || p.armed) : p.agent === 'codex' ? p.armed : false;
@@ -1560,7 +1792,8 @@ async function restoreState(st) {
     if (ratios && ratios.key === shapeOf(ws.panes.length).join('-')) { ws.ratios = ratios; layoutWs(ws); }
   }
   restoring = false;
-  selectWs(workspaces[st.active] || workspaces[0]);
+  const last = workspaces[st.active];
+  selectWs(last && !last.dormant ? last : firstLive());
   renderTabs();
   scheduleSave();
 }
@@ -1577,4 +1810,7 @@ async function restoreState(st) {
   if (st && st.workspaces && st.workspaces.length) await restoreState(st);
   else newWorkspace();
   startRelay();
+  hist = await window.pty.historyList();
+  const n = importChats(hist); // new chats since last launch (all of them on first launch)
+  if (n) toast(n + ' Claude / Codex chats imported to the sidebar');
 })();

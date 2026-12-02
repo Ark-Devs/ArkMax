@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.0-beta (2026-12-02)
+
+Every chat you have, in one sidebar.
+
+- **Everything is imported.** On launch, every Claude Code and Codex chat on this PC lands in the sidebar as its own
+  workspace, under its project folder. Imported chats sit idle (no process) until you click one; then it resumes
+  that exact chat as the workspace's pane, and you can add more panes to it.
+  - New chats are picked up on every launch. A chat you close stays closed.
+  - Chat names come from the Claude desktop app's own titles when it has them.
+  - Chats the Claude app started without a folder are grouped under **No folder**, like in the app.
+  - Settings > Import: **Add all to sidebar** brings back anything you closed.
+  - Switching or closing workspaces never resumes an imported chat on its own.
+- **Custom groups:** make your own sections of projects, each with an icon and a color. Move a project with its
+  group button or by dragging it onto the group.
+- **Drag to reorder** projects and groups. Drop a project on **Projects** to take it out of its group.
+- **Pin projects** to the top, and give any project its own icon and color.
+- **Sort and show menu:** last updated, name, most chats or custom order; show all chats or only open ones; collapse
+  all; reset.
+- **Paste anything:** files copied in Explorer paste as their paths, a copied image or screenshot is saved and its
+  path pasted (Claude Code and Codex attach it), and files dropped on a pane are typed in the same way.
+
 ## 0.7.0 (2026-12-02)
 
 Import your history, and see usage per provider.

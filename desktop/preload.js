@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('pty', {
   create: (opts) => ipcRenderer.invoke('pty:create', opts),
@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('pty', {
   onUsageProgress: (fn) => ipcRenderer.on('usage:progress', (_e, done, total) => fn(done, total)),
   clipRead: () => ipcRenderer.invoke('clip:read'),
   clipWrite: (t) => ipcRenderer.send('clip:write', t),
+  filePath: (f) => webUtils.getPathForFile(f), // dropped File -> its path on disk
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (json) => ipcRenderer.send('state:save', json),
   saveStateSync: (json) => ipcRenderer.sendSync('state:saveSync', json),

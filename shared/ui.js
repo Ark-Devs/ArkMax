@@ -20,6 +20,7 @@ window.UI = {
     side: 'M3 4h18v16H3zM9 4v16',
     gear: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',
     folder: 'M3 6h7l2 2h9v11H3z',
+    group: 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z',
     back: 'M15 4l-8 8 8 8',
     send: 'M4 12h15M13 6l6 6-6 6',
     refresh: 'M20 12a8 8 0 11-2.4-5.7M20 4v5h-5',
