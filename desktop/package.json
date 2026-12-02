@@ -1,7 +1,7 @@
 {
   "name": "arkmax",
   "productName": "ArkMax",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "ArkMax: a terminal for AI coding agents with live status and a QR-paired phone remote",
   "main": "main.js",
   "license": "GPL-3.0-or-later",
@@ -35,12 +35,14 @@
       "renderer.js",
       "index.html",
       "icon.ico",
+      "cli/**",
       "shared/**",
       "node_modules/**",
       "!**/*.pdb"
     ],
     "asarUnpack": [
-      "**/node_modules/@lydell/**"
+      "**/node_modules/@lydell/**",
+      "cli/**"
     ],
     "win": {
       "target": [

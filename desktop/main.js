@@ -33,22 +33,58 @@ function createWindow() {
 
 const send = (...a) => win && !win.isDestroyed() && win.webContents.send(...a);
 
-// ---------- agent hooks: Claude Code posts its lifecycle here ----------
+// ---------- local server: Claude Code hooks + the `arkmax` control API ----------
 const hookToken = crypto.randomBytes(16).toString('hex');
 let hookPort = 0;
+const apiTokens = new Map(); // per-pane token -> pane id; a token only ever acts as its own pane
+
+const readBody = (req, limit, done) => {
+  let body = '';
+  req.on('data', (c) => { if (body.length < limit) body += c; });
+  req.on('end', () => done(body));
+};
+
 const hookServer = http.createServer((req, res) => {
+  if (req.url.startsWith('/v1/')) return api(req, res);
   const [, token, id, event] = req.url.split('/');
   if (token !== hookToken) { res.writeHead(403).end(); return; }
-  let body = '';
-  req.on('data', (c) => { if (body.length < 65536) body += c; });
-  req.on('end', () => {
+  readBody(req, 65536, (body) => {
     let msg = '';
     let session = '';
-    try { const j = JSON.parse(body); msg = j.message || ''; session = j.session_id || ''; } catch { /* plain curl */ }
-    send('agent:event', Number(id), event, msg, session);
+    let prompt = '';
+    try { const j = JSON.parse(body); msg = j.message || ''; session = j.session_id || ''; prompt = j.prompt || ''; } catch { /* plain curl */ }
+    send('agent:event', Number(id), event, msg, session, prompt);
     res.writeHead(204).end();
   });
 });
+
+// The renderer owns workspaces and panes, so API calls are forwarded there and answered over IPC.
+let reqSeq = 0;
+const pendingApi = new Map();
+ipcMain.on('api:reply', (_e, rid, result) => { const r = pendingApi.get(rid); if (r) { pendingApi.delete(rid); r(result); } });
+const askRenderer = (paneId, cmd, args, ms) => new Promise((resolve) => {
+  const rid = ++reqSeq;
+  pendingApi.set(rid, resolve);
+  send('api:req', rid, paneId, cmd, args);
+  setTimeout(() => { if (pendingApi.delete(rid)) resolve({ error: 'ArkMax did not answer in time' }); }, ms);
+});
+
+const API_CMDS = new Set(['panes', 'new-pane', 'send', 'read', 'notify', 'context', 'close']);
+function api(req, res) {
+  const reply = (code, obj) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(obj));
+  // only local CLI calls: no browser pages (Origin) and no DNS-rebinding tricks (Host)
+  if (req.headers.origin || req.headers.host !== `127.0.0.1:${hookPort}`) return reply(403, { error: 'forbidden' });
+  const paneId = apiTokens.get((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!paneId) return reply(401, { error: 'not an ArkMax pane (missing or stale ARKMAX_TOKEN)' });
+  const cmd = req.url.slice(4).split('?')[0];
+  if (req.method !== 'POST' || !API_CMDS.has(cmd)) return reply(404, { error: 'unknown command: ' + cmd });
+  readBody(req, 1 << 20, async (body) => {
+    let args = {};
+    try { args = body ? JSON.parse(body) : {}; } catch { return reply(400, { error: 'body must be JSON' }); }
+    const result = await askRenderer(paneId, cmd, args, cmd === 'read' || cmd === 'new-pane' ? 190000 : 30000);
+    reply(result && result.error ? 400 : 200, result || {});
+  });
+}
 hookServer.listen(0, '127.0.0.1', () => { hookPort = hookServer.address().port; });
 
 const hookUrl = (id, event) => `http://127.0.0.1:${hookPort}/${hookToken}/${id}/${event}`;
@@ -65,27 +101,42 @@ function claudeSettings(id) {
 const psQuote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 
 // Wrap whatever prompt the user's profile set: tab title = folder, OSC 7 = full cwd for the sidebar.
+// UTF-8 in and out, so text from agents and the arkmax CLI isn't mangled by the legacy console code page.
 const PROMPT_HOOK =
+  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8; " +
   "$__arkPrompt = $function:prompt; function global:prompt { $p = (Get-Location).Path; " +
   "$Host.UI.RawUI.WindowTitle = Split-Path -Leaf $p; " +
   "[Console]::Write([char]27 + ']7;file:///' + ($p -replace '\\\\','/') + [char]7); & $__arkPrompt }";
 
+// The `arkmax` CLI ships unpacked next to the app; every pane gets it on PATH.
+const cliDir = path.join(__dirname, 'cli').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+const MANUAL = path.join(cliDir, 'arkmax-agent.md');
+const CODEX_NOTE = 'You are running inside ArkMax, a multi-pane terminal for coding agents. Run `arkmax help` once to learn how to open new agent panes, read or message other panes in this workspace, and share notes with them.';
+
 // resume: Claude session id to reopen, or true for "the agent's last session" (restored workspaces)
-function agentCommand(agent, id, resume) {
+// prompt: first message for the new agent (Claude and Codex take it as an argument)
+function agentCommand(agent, id, resume, prompt) {
+  const first = prompt ? ' ' + psQuote(prompt) : '';
   if (agent === 'claude') {
     const r = typeof resume === 'string' && /^[\w-]+$/.test(resume) ? ' --resume ' + resume : resume ? ' --continue' : '';
-    return '& claude' + r + ' --settings ' + psQuote(claudeSettings(id));
+    return '& claude' + r + ' --settings ' + psQuote(claudeSettings(id)) + ' --append-system-prompt-file ' + psQuote(MANUAL) + first;
   }
-  if (agent === 'codex') return resume ? '& codex resume --last -c tui.notifications=true' : '& codex -c tui.notifications=true';
+  if (agent === 'codex') {
+    const base = resume ? '& codex resume --last' : '& codex';
+    return base + ' -c tui.notifications=true -c ' + psQuote('developer_instructions=' + CODEX_NOTE) + (resume ? '' : first);
+  }
   if (agent && agent !== 'shell') return '& ' + agent;
   return '';
 }
+const TAKES_PROMPT_ARG = new Set(['claude', 'codex']);
 
-ipcMain.handle('pty:create', (_e, { cols, rows, cwd, agent, run, resume }) => {
+ipcMain.handle('pty:create', (_e, { cols, rows, cwd, agent, run, resume, prompt }) => {
   const id = nextId++;
   const shell = process.env.ARKMAX_SHELL || 'powershell.exe';
   const isPs = /powershell|pwsh/i.test(shell);
-  const start = [PROMPT_HOOK, run || agentCommand(agent, id, resume)].filter(Boolean).join('; ');
+  const start = [PROMPT_HOOK, run || agentCommand(agent, id, resume, prompt)].filter(Boolean).join('; ');
+  const token = crypto.randomBytes(24).toString('hex');
+  apiTokens.set(token, id);
   const dir = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
   // don't let a parent Claude Code session's vars leak into agents started here
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^CLAUDE_?CODE/i.test(k)));
@@ -95,17 +146,28 @@ ipcMain.handle('pty:create', (_e, { cols, rows, cwd, agent, run, resume }) => {
     rows,
     cwd: dir,
     useConptyDll: true, // bundled modern ConPTY (as in Windows Terminal); Windows 10's built-in one misplaces the cursor
-    env: { ...env, TERM_PROGRAM: 'arkmax', ARKMAX_PANE_ID: String(id), ARKMAX_HOOK: hookUrl(id, 'notify') },
+    env: {
+      ...env,
+      TERM_PROGRAM: 'arkmax',
+      ARKMAX_PANE_ID: String(id),
+      ARKMAX_HOOK: hookUrl(id, 'notify'),
+      ARKMAX_PORT: String(hookPort),
+      ARKMAX_TOKEN: token,
+      ARKMAX_NODE: process.execPath, // the CLI runs on ArkMax's own runtime, no Node install needed
+      PATH: cliDir + path.delimiter + (env.PATH || env.Path || ''),
+    },
   });
   p.onData((d) => send('pty:data', id, d));
   p.onExit(() => {
     ptys.delete(id);
+    apiTokens.delete(token);
     fs.rm(path.join(tmpDir, `claude-${process.pid}-${id}.json`), { force: true }, () => {});
     send('pty:exit', id);
   });
   ptys.set(id, p);
-  return { id, cwd: dir };
+  return { id, cwd: dir, promptSent: !!prompt && !run && TAKES_PROMPT_ARG.has(agent) };
 });
+ipcMain.on('win:fullscreen', () => win && win.setFullScreen(!win.isFullScreen()));
 ipcMain.on('pty:write', (_e, id, d) => ptys.get(id)?.write(d));
 ipcMain.on('pty:resize', (_e, id, c, r) => {
   try { ptys.get(id)?.resize(c, r); } catch { /* pty already gone */ }

@@ -26,10 +26,17 @@ concept goes to the cmux authors; go use cmux on a Mac.
 
 ## Features
 
+- **Agents drive ArkMax.** Tell Claude "open a Codex pane and ask it to review this" and it does. Every pane has an
+  `arkmax` command (`panes`, `new-pane`, `send`, `read`, `context`, `notify`, `close`), and every agent is taught it
+  automatically. See [Agent control](#agent-control).
+- **Shared context.** A workspace's agents share notes and can see what each pane is doing.
+- **Workspaces name themselves.** A new workspace starts as its number and takes its name from the first prompt or the
+  agent's own conversation title. Newest on top, one tag per agent type, rename any time.
 - **Agent launcher.** Every new workspace asks what to run and in which folder (recent folders remembered). Missing
   agents show their install command.
-- **Auto-tiling grid.** 1 pane full size, 2 side by side, 3 as two over one, 4 as 2×2, then three per row. Zoom any pane
-  with Ctrl+Shift+Enter.
+- **Auto-tiling grid.** 1 pane full size, 2 side by side, 3 as two over one, 4 as 2×2, then three per row. Drag the
+  lines to resize, zoom any pane, close it from its header, move between panes with Ctrl+Alt+Arrows.
+- **Zen and full screen.** Ctrl+Shift+F hides everything but the panes, and F11 goes full screen.
 - **Live status per workspace.** The sidebar shows agent, folder, git branch, `RUNNING` / `NEEDS INPUT` / `DONE`, and the
   agent's latest output line. Claude Code reports exact status through hooks; other agents use an activity heuristic.
 - **Saved workspaces.** Layout, folders and scrollback survive restarts. Claude Code reopens the exact chat, and Codex
@@ -40,6 +47,30 @@ concept goes to the cmux authors; go use cmux on a Mac.
 - **Settings** lists your Claude Code plugins and skills, Codex skills, detected agent CLIs and shortcuts.
 - **Windows-native feel.** Ctrl+V and right-click paste, Ctrl+C copies a selection, the bundled ConPTY fixes cursor
   glitches on Windows 10, and the sidebar can be pinned or auto-hidden.
+
+## Agent control
+
+Inside any ArkMax pane (PowerShell, cmd, or an agent's bash tool):
+
+```text
+arkmax panes                                   list panes in this workspace
+arkmax new-pane --agent codex --prompt "..."   open a pane and give that agent a first message
+arkmax send 2 "text"                           type into pane 2 and press Enter
+arkmax read 2 --wait-idle 120                  wait for pane 2 to finish, then read its screen
+arkmax context add "decision: use JWT"         shared notes for every agent in the workspace
+arkmax context get
+arkmax notify "tests are green"                ping you
+arkmax close 3                                 close a pane you opened
+arkmax help                                    the manual agents read
+```
+
+- **How agents learn it:** Claude Code gets the manual through `--append-system-prompt-file`, and Codex through
+  `developer_instructions`. Other agents are pointed at `arkmax help`.
+- **Safety:**
+  - Each pane has its own secret token and can only act inside its workspace.
+  - The first time an agent opens or messages panes in a workspace, ArkMax asks you.
+  - Limits: 8 main agents per workspace (subagents inside a pane don't count), 10 actions per minute per pane.
+  - Messages to other agents are labelled with the sender.
 
 ## Install
 
@@ -112,7 +143,10 @@ sync.js     copies shared/ + fonts + libs into both apps
 | Launch agent in launcher | 1-6 |
 | Add pane (auto grid) | Ctrl Shift D |
 | Zoom pane / back to grid | Ctrl Shift Enter, or double-click its header |
-| Close pane / workspace | Ctrl Shift W / X |
+| Move between panes | Ctrl Alt Arrows |
+| Resize panes | Drag the lines (double-click to even out) |
+| Close pane / workspace | Ctrl Shift W / X, or the ✕ |
+| Zen mode / full screen | Ctrl Shift F / F11 |
 | Pin or auto-hide sidebar | Ctrl Shift B |
 | Next / previous workspace | Ctrl Shift ] / [ |
 | Jump to workspace | Ctrl 1-9 |
@@ -121,9 +155,9 @@ sync.js     copies shared/ + fonts + libs into both apps
 
 ## Roadmap
 
-Next up: agents can open and drive panes themselves, shared context across a workspace's panes, projects → workspaces
-→ panes in the sidebar, drag-to-resize, keyboard pane navigation, a full-screen focus mode, custom and local agents, and
-user mods and themes. See [CHANGELOG.md](CHANGELOG.md) for what has shipped.
+Next (0.6): projects → workspaces → panes in the sidebar, a settings file for defaults, custom and local agents (aider,
+Ollama, llm, goose, qwen-code, your own scripts), and CSS theme mods. See [docs/plan-0.5.md](docs/plan-0.5.md) and
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

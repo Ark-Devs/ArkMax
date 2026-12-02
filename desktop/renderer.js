@@ -21,10 +21,12 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* blocked */ } },
 };
 
+const MAX_PANES = 8; // main agents per workspace; subagents an agent runs inside its own pane don't count
+
 // ======================= workspaces =======================
 function newWorkspace(opts) {
   const ws = makeWs('', (opts && opts.cwd) || focusedPane?.cwd || store.get('lastCwd', host.home));
-  workspaces.push(ws);
+  workspaces.unshift(ws); // newest on top, older ones move down
   selectWs(ws);
   if (opts && opts.agent) addPane(ws, opts);
   else showLauncher(ws);
@@ -50,7 +52,7 @@ function closeGroup(ws) {
 function closeWorkspace(ws) {
   ws.el.remove();
   workspaces.splice(workspaces.indexOf(ws), 1);
-  if (activeWs === ws) selectWs(workspaces[workspaces.length - 1] || null);
+  if (activeWs === ws) selectWs(workspaces[0] || null);
   renderTabs();
   announce();
 }
@@ -68,38 +70,112 @@ function selectWs(ws) {
 }
 
 // A workspace = an auto-tiling grid of panes (+ a launcher overlay while picking an agent).
-function makeWs(custom, launchCwd) {
-  const ws = { id: ++wsCounter, custom: custom || '', el: el('div', 'ws'), grid: el('div', 'grid'), panes: [], zoom: null, launchCwd };
+// saved: {num, custom, auto, ratios, notes, allowAgents}
+let wsNum = 0;
+function makeWs(custom, launchCwd, saved) {
+  const s = saved || {};
+  const ws = {
+    id: ++wsCounter, num: s.num || ++wsNum, custom: custom || '', auto: s.auto || '', el: el('div', 'ws'), grid: el('div', 'grid'),
+    panes: [], zoom: null, launchCwd, nextN: 1, ratios: s.ratios || null, notes: s.notes || '', allowAgents: !!s.allowAgents,
+  };
+  wsNum = Math.max(wsNum, ws.num);
   ws.el.append(ws.grid);
   $('#main').appendChild(ws.el);
   return ws;
 }
 
-// Grid: rows of equal panes, columns = ceil(sqrt(n)), the last row stretches to full width.
+// Grid: rows of panes, columns = ceil(sqrt(n)), the last row stretches to full width.
 //   1 [  ]   2 [][]   3 [][] / [  ]   4 [][] / [][]   5 [][][] / [][]   7 [][][] / [][][] / [    ]
+// Drag the lines between panes to resize; sizes are kept per pane count and reset when it changes.
+const shapeOf = (n) => { const cols = Math.max(1, Math.ceil(Math.sqrt(n))); const rows = []; for (let i = 0; i < n; i += cols) rows.push(Math.min(cols, n - i)); return rows; };
+function ratiosFor(ws, shape) {
+  const key = shape.join('-');
+  if (!ws.ratios || ws.ratios.key !== key) ws.ratios = { key, rows: shape.map(() => 1), cols: shape.map((c) => Array(c).fill(1)) };
+  return ws.ratios;
+}
+
 function layoutWs(ws) {
   if (ws.zoom && !ws.panes.includes(ws.zoom)) ws.zoom = null;
   const shown = ws.zoom ? [ws.zoom] : ws.panes;
-  const cols = Math.max(1, Math.ceil(Math.sqrt(shown.length)));
-  const rows = [];
-  for (let i = 0; i < shown.length; i += cols) {
+  const shape = shapeOf(shown.length);
+  const r = ws.zoom ? { rows: [1], cols: [[1]] } : ratiosFor(ws, shape);
+  const parts = [];
+  let i = 0;
+  shape.forEach((count, ri) => {
     const row = el('div', 'grow-row');
-    row.append(...shown.slice(i, i + cols).map((p) => p.el));
-    rows.push(row);
-  }
+    row.style.flex = r.rows[ri] + ' 1 0';
+    shown.slice(i, i + count).forEach((p, ci) => {
+      if (ci) row.append(gutter(ws, 'col', ri, ci - 1));
+      p.el.style.flex = r.cols[ri][ci] + ' 1 0';
+      row.append(p.el);
+    });
+    i += count;
+    if (ri) parts.push(gutter(ws, 'row', ri - 1));
+    parts.push(row);
+  });
   const stash = el('div', 'stash'); // zoomed-out panes stay alive, just hidden
   stash.append(...ws.panes.filter((p) => !shown.includes(p)).map((p) => p.el));
-  ws.grid.replaceChildren(...rows, stash);
+  ws.grid.replaceChildren(...parts, stash);
   ws.el.classList.toggle('zoomed', !!ws.zoom);
-  requestAnimationFrame(() => {
-    for (const p of shown) { if (!p.remote) try { p.fit.fit(); } catch { /* hidden */ } p.term.refresh(0, p.term.rows - 1); }
-    if (focusedPane && shown.includes(focusedPane) && ws === activeWs) focusedPane.term.focus();
-  });
+  refitSoon(ws, shown);
   for (const p of ws.panes) renderPaneHead(p);
+}
+function refitSoon(ws, shown) {
+  requestAnimationFrame(() => {
+    for (const p of shown || ws.panes) { if (!p.remote) try { p.fit.fit(); } catch { /* hidden */ } p.term.refresh(0, p.term.rows - 1); }
+    if (focusedPane && focusedPane.ws === ws && ws === activeWs && !renaming) focusedPane.term.focus();
+  });
+}
+
+// A draggable line between two rows (axis 'row') or two panes in a row (axis 'col'). Double-click evens them out.
+function gutter(ws, axis, a, b) {
+  const g = el('div', 'gut g-' + axis); // not "row": Settings already styles .row
+  g.title = 'Drag to resize · double-click to even out';
+  g.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    g.setPointerCapture(e.pointerId);
+    g.classList.add('drag');
+    const list = axis === 'row' ? ws.ratios.rows : ws.ratios.cols[a];
+    const i = axis === 'row' ? a : b;
+    const prev = g.previousElementSibling;
+    const next = g.nextElementSibling;
+    const size = (n) => (axis === 'row' ? n.getBoundingClientRect().height : n.getBoundingClientRect().width);
+    const total = size(prev) + size(next);
+    const share = list[i] + list[i + 1];
+    const start = axis === 'row' ? e.clientY : e.clientX;
+    const first = size(prev);
+    const MIN = axis === 'row' ? 110 : 180; // keeps every pane usable (about 12 columns x 4 rows)
+    let raf = 0;
+    const move = (ev) => {
+      const px = Math.min(total - MIN, Math.max(MIN, first + (axis === 'row' ? ev.clientY : ev.clientX) - start));
+      list[i] = share * (px / total);
+      list[i + 1] = share - list[i];
+      prev.style.flex = list[i] + ' 1 0';
+      next.style.flex = list[i + 1] + ' 1 0';
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; refitSoon(ws); });
+    };
+    const up = () => {
+      g.classList.remove('drag');
+      g.removeEventListener('pointermove', move);
+      g.removeEventListener('pointerup', up);
+      refitSoon(ws);
+      scheduleSave();
+    };
+    g.addEventListener('pointermove', move);
+    g.addEventListener('pointerup', up);
+  });
+  g.addEventListener('dblclick', () => {
+    if (axis === 'row') ws.ratios.rows = ws.ratios.rows.map(() => 1);
+    else ws.ratios.cols[a] = ws.ratios.cols[a].map(() => 1);
+    layoutWs(ws);
+    scheduleSave();
+  });
+  return g;
 }
 
 function addPaneToActive() {
   if (!activeWs || !activeWs.panes.length) return newWorkspace();
+  if (activeWs.panes.length >= MAX_PANES) { flashNote(activeWs, MAX_PANES + ' agents is the limit for one workspace. Start a new workspace (Ctrl+Shift+T).'); return; }
   activeWs.zoom = null;
   layoutWs(activeWs);
   showLauncher(activeWs, true);
@@ -113,7 +189,22 @@ function toggleZoom(p) {
 }
 
 const wsAgent = (ws) => agentById(ws.panes[0]?.agent || 'shell');
-const wsTitle = (ws) => ws.custom || (ws.panes[0] ? ws.panes[0].title : 'New workspace');
+const wsAgents = (ws) => [...new Set(ws.panes.map((p) => p.agent))].map(agentById); // multi-CLI label
+// Your rename > a name learned from context > the first agent's name > just the number
+const wsTitle = (ws) => ws.custom || ws.auto || (ws.panes[0] ? agentById(ws.panes[0].agent).name : 'Workspace ' + String(ws.num).padStart(2, '0'));
+
+// Auto-name a workspace once it has context: the agent's own conversation title, else your first prompt.
+const GENERIC_TITLE = /^(claude code|claude|codex|openai codex|gemini( cli)?|copilot( cli)?|opencode|(windows )?powershell|pwsh|cmd|administrator)$/i;
+const cleanAgentTitle = (t) => (t || '').replace(/^[\s✳✻✶✢·•*⠁-⣿◐◓◑◒|/\\-]+/, '').replace(/^Administrator:\s*/i, '').trim();
+function learnName(p, text, fromTitle) {
+  const ws = p.ws;
+  let t = cleanAgentTitle(text).replace(/\s+/g, ' ');
+  if (!t || t.length < 3 || GENERIC_TITLE.test(t) || /\.exe$/i.test(t) || /^[A-Z]:\\|^~/.test(t) || t === folderName(p.cwd)) return;
+  if (ws.custom || p !== ws.panes[0]) return; // a rename always wins; the first agent names the workspace
+  if (!fromTitle && ws.auto) return;          // first prompt names it once; the agent's own title can refine it
+  if (t.length > 42) t = t.slice(0, 42).replace(/\s+\S*$/, '') + '…';
+  if (ws.auto !== t) { ws.auto = t; renderTabs(); announce(); }
+}
 
 // ======================= launcher =======================
 function showLauncher(ws, asSplit) {
@@ -200,7 +291,7 @@ function remember(dir) {
 }
 
 // ======================= panes =======================
-async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, sessionId, armed }) {
+async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, sessionId, armed, prompt, name, spawnedBy, n }) {
   const a = agentById(agent);
   const box = el('div', 'pane');
   box.style.setProperty('--c', a.color);
@@ -228,23 +319,31 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
   term.open(tb);
   fit.fit();
   if (restore) term.write(restore + '\r\n\x1b[0m\x1b[2m──── restored ' + new Date().toLocaleString() + ' ────\x1b[0m\r\n');
-  const r = await window.pty.create({ cols: term.cols, rows: term.rows, cwd, agent, run, resume });
+  const r = await window.pty.create({ cols: term.cols, rows: term.rows, cwd, agent, run, resume, prompt });
   const pane = {
-    ptyId: r.id, id: host.hostName + ':' + pairingTag() + ':' + r.id, ws, term, fit, ser, el: box, ph, remote: null,
-    agent: a.id, title: folderName(r.cwd), cwd: r.cwd, branch: null,
+    ptyId: r.id, n: n || ws.nextN, id: host.hostName + ':' + pairingTag() + ':' + r.id, ws, term, fit, ser, el: box, ph, remote: null,
+    agent: a.id, title: folderName(r.cwd), cwd: r.cwd, branch: null, label: name || '',
     status: 'idle', note: note || '', attention: false, tail: [], buf: '', pending: '',
-    sessionId: sessionId || '', armed: !!armed,
+    sessionId: sessionId || '', armed: !!armed, spawnedBy: spawnedBy || null, lastPrompt: '', typed: '',
   };
+  ws.nextN = Math.max(ws.nextN, pane.n) + 1;
   panes.set(r.id, pane);
   ws.panes.push(pane);
 
   term.onData((d) => {
     window.pty.write(pane.ptyId, d);
+    trackTyping(pane, d);
     if (d.includes('\r')) pane.armed = true; // first prompt submitted: activity now means the agent is working
     if (pane.status === 'input') setStatus(pane, 'idle', '');
   });
   term.onResize(({ cols, rows }) => { window.pty.resize(pane.ptyId, cols, rows); announce(); });
-  term.onTitleChange((t) => { if (t && !/\.exe$/i.test(t)) { pane.title = t.replace(/^Administrator:\s*/, ''); renderTabs(); announce(); } });
+  term.onTitleChange((t) => {
+    if (!t || /\.exe$/i.test(t)) return;
+    pane.title = t.replace(/^Administrator:\s*/, '');
+    if (pane.agent !== 'shell') learnName(pane, t, true); // e.g. Claude Code titles the window after the conversation
+    renderTabs();
+    announce();
+  });
   term.onBell(() => { if (pane.agent !== 'shell') setStatus(pane, 'input', 'Bell'); });
   // OSC 7: cwd for the sidebar + git branch
   term.parser.registerOscHandler(7, (d) => {
@@ -268,14 +367,53 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
 
   ws.zoom = null;
   layoutWs(ws);
-  ph.addEventListener('dblclick', () => toggleZoom(pane));
+  ph.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleZoom(pane); });
   setCwd(pane, r.cwd);
   renderPaneHead(pane);
-  focusPane(pane);
-  term.focus();
+  if (!spawnedBy) { focusPane(pane); term.focus(); } // agent-opened panes never steal your cursor
+  if (prompt) {
+    pane.lastPrompt = prompt;
+    learnName(pane, prompt, false);
+    if (!r.promptSent) pasteWhenReady(pane, prompt); // agents without a prompt argument get it typed in once ready
+  }
   renderTabs();
   announce();
   return pane;
+}
+
+// Remember what you submit in a pane: names the workspace and shows other agents what this pane is on.
+function trackTyping(p, d) {
+  if (d.startsWith('\x1b[200~')) d = d.slice(6).replace(/\x1b\[201~$/, ''); // bracketed paste
+  if (d.startsWith('\x1b')) return; // arrows, function keys
+  for (const ch of d) {
+    if (ch === '\r') {
+      const line = p.typed.trim();
+      p.typed = '';
+      if (line.length >= 3) { p.lastPrompt = line.slice(0, 300); if (p.agent !== 'shell') learnName(p, line, false); }
+    } else if (ch === '\x7f' || ch === '\b') p.typed = p.typed.slice(0, -1);
+    else if (ch === '\x03' || ch === '\x15') p.typed = '';
+    else if (ch >= ' ') p.typed = (p.typed + ch).slice(-600);
+  }
+}
+
+// Wait until the agent's UI has started and gone quiet, then type the prompt and press Enter.
+function pasteWhenReady(p, text) {
+  let quietT = null;
+  const started = Date.now();
+  const fire = () => {
+    if (!panes.has(p.ptyId)) return;
+    if (Date.now() - started < 4000) { quietT = setTimeout(fire, 4000 - (Date.now() - started)); return; }
+    p.onOutput = null;
+    p.term.paste(text);
+    setTimeout(() => window.pty.write(p.ptyId, '\r'), 150);
+  };
+  const check = () => {
+    clearTimeout(quietT);
+    quietT = setTimeout(fire, 2500); // 2.5s of quiet = the agent's UI is up and waiting
+  };
+  p.onOutput = () => { if (Date.now() - started < 45000) check(); else p.onOutput = null; };
+  check();
+  setTimeout(() => { p.onOutput = null; }, 46000);
 }
 
 const folderName = (p) => (p || '').split('\\').filter(Boolean).pop() || p || 'shell';
@@ -293,12 +431,46 @@ async function setCwd(p, cwd) {
 
 function renderPaneHead(p) {
   const a = agentById(p.agent);
-  p.ph.replaceChildren(el('span', 'sq'), el('span', null, '[' + String(p.ptyId).padStart(2, '0') + '] ' + a.name),
+  const [cls] = UI.status(p.status);
+  p.ph.replaceChildren(el('span', 'sq'), el('span', 'pn', '[' + String(p.n).padStart(2, '0') + '] ' + a.name + (p.label ? ' · ' + p.label : '')),
     el('span', 'pp', '· ' + UI.shortPath(p.cwd, host.home) + (p.branch ? '  ⎇ ' + p.branch : '')));
+  if (p.spawnedBy) p.ph.append(el('span', 'by', 'by [' + String(p.spawnedBy).padStart(2, '0') + ']'));
   if (p.remote) p.ph.append(el('span', 'phone', 'phone view ' + p.remote.cols + '×' + p.remote.rows + ' · click to take back'));
-  else if (p.ws.zoom === p && p.ws.panes.length > 1) p.ph.append(el('span', 'phone', 'zoom · ' + p.ws.panes.length + ' panes · ctrl+shift+enter'));
+  else if (p.ws.zoom === p && p.ws.panes.length > 1) p.ph.append(el('span', 'phone', 'zoom · ' + p.ws.panes.length + ' panes'));
+  const tools = el('span', 'tools');
+  tools.append(el('span', 'status ' + cls, ''));
+  const z = el('button', 'pb', null);
+  z.title = (p.ws.zoom === p ? 'Back to grid' : 'Zoom') + '  Ctrl+Shift+Enter';
+  z.append(UI.icon('zoom'));
+  z.onclick = (e) => { e.stopPropagation(); toggleZoom(p); };
+  const x = el('button', 'pb close' + (p.closeArmed ? ' armed' : ''), p.closeArmed ? 'Kill' : null);
+  x.title = 'Close pane  Ctrl+Shift+W';
+  if (!p.closeArmed) x.append(UI.icon('x'));
+  x.onclick = (e) => { e.stopPropagation(); closePaneUI(p); };
+  tools.append(z, x);
+  p.ph.append(tools);
   p.el.classList.toggle('input', p.status === 'input');
   p.el.classList.toggle('remote', !!p.remote);
+}
+
+// Mouse close: a pane with a live agent needs a second click within 3s.
+function closePaneUI(p) {
+  const live = p.agent !== 'shell' || p.status === 'running';
+  if (live && !p.closeArmed) {
+    p.closeArmed = true;
+    renderPaneHead(p);
+    setTimeout(() => { if (p.closeArmed) { p.closeArmed = false; renderPaneHead(p); } }, 3000);
+    return;
+  }
+  closePane(p);
+}
+
+// Short message over the active workspace (limits, denials, agent actions).
+function flashNote(ws, text) {
+  const t = el('div', 'toast', text);
+  ws.el.append(t);
+  setTimeout(() => t.classList.add('out'), 3800);
+  setTimeout(() => t.remove(), 4300);
 }
 
 // Phone "fit" mode: the phone asks for a phone-sized grid (like a small tmux client); the agent redraws to fit.
@@ -322,6 +494,8 @@ window.pty.onData((id, d) => {
   if (!p) return;
   p.term.write(d);
   p.buf = (p.buf + d).slice(-SCROLLBACK_BYTES);
+  p.lastOut = Date.now();
+  if (p.onOutput) p.onOutput();
   // non-Claude agents have no hooks: treat a burst of output as "running", silence as "done"
   // ponytail: activity heuristic, echoes of your own typing count too; swap for real hooks per agent when they exist
   if (p.armed && p.agent !== 'shell' && p.agent !== 'claude' && p.status !== 'input') {
@@ -352,9 +526,10 @@ window.pty.onExit((id) => {
   announce();
 });
 
-window.pty.onAgent((id, ev, msg, session) => {
+window.pty.onAgent((id, ev, msg, session, prompt) => {
   const p = panes.get(id);
   if (!p) return;
+  if (prompt) { p.lastPrompt = String(prompt).slice(0, 300); learnName(p, prompt, false); }
   if (session && session !== p.sessionId) { p.sessionId = session; p.armed = true; scheduleSave(); } // lets a restart resume this exact chat
   if (ev === 'running') setStatus(p, 'running');
   else if (ev === 'notify') setStatus(p, 'input', msg || 'Needs your input');
@@ -445,10 +620,14 @@ function renderTabs() {
     t.style.setProperty('--c', a.color);
     t.style.setProperty('--i', i);
     const r1 = el('div', 'r1');
-    const tag = el('span', 'tag', a.id === 'shell' ? 'sh' : a.id);
-    tag.style.setProperty('--c', a.color);
-    r1.append(tag, el('span', 'name', wsTitle(ws)));
-    t.append(r1, el('span', 'idx', String(i + 1).padStart(2, '0')));
+    const tags = el('span', 'tags');
+    for (const ag of (ws.panes.length ? wsAgents(ws) : [a])) {
+      const tag = el('span', 'tag', ag.id === 'shell' ? 'sh' : ag.id);
+      tag.style.setProperty('--c', ag.color);
+      tags.append(tag);
+    }
+    r1.append(el('span', 'name' + (ws.custom || ws.auto ? '' : ' unnamed'), wsTitle(ws)));
+    t.append(r1, el('span', 'idx', String(ws.num).padStart(2, '0')), tags);
     if (lead) {
       const meta = el('div', 'meta');
       meta.append(el('span', null, UI.shortPath(lead.cwd, host.home)));
@@ -487,7 +666,7 @@ function rename(ws, row) {
   const done = (save) => {
     if (!renaming) return;
     renaming = false;
-    if (save) ws.custom = input.value.trim();
+    if (save) ws.custom = input.value.trim(); // clearing it hands naming back to auto
     renderTabs();
     announce();
   };
@@ -499,10 +678,13 @@ function renderCrumb() {
   const c = $('#crumb');
   c.replaceChildren();
   if (!activeWs) return;
-  const a = wsAgent(activeWs);
-  const tag = el('span', 'tag', a.name);
-  tag.style.setProperty('--c', a.color);
-  c.append(el('span', 'micro', 'ws-' + String(activeWs.id).padStart(2, '0')), tag, el('b', null, wsTitle(activeWs)));
+  c.append(el('span', 'micro', 'ws-' + String(activeWs.num).padStart(2, '0')));
+  for (const a of (activeWs.panes.length ? wsAgents(activeWs) : [wsAgent(activeWs)])) {
+    const tag = el('span', 'tag', a.name);
+    tag.style.setProperty('--c', a.color);
+    c.append(tag);
+  }
+  c.append(el('b', null, wsTitle(activeWs)));
   if (focusedPane && focusedPane.ws === activeWs) c.append(el('span', 'p', UI.shortPath(focusedPane.cwd, host.home)));
 }
 
@@ -522,8 +704,12 @@ const SHORTCUTS = [
   ['New workspace (agent launcher)', 'Ctrl Shift T'],
   ['Add pane (auto grid)', 'Ctrl Shift D'],
   ['Zoom pane / back to grid', 'Ctrl Shift Enter'],
+  ['Move between panes', 'Ctrl Alt Arrows'],
+  ['Resize panes (double-click a line to even out)', 'Drag'],
+  ['Zen mode (only panes)', 'Ctrl Shift F'],
+  ['Full screen', 'F11'],
   ['Pin or auto-hide sidebar', 'Ctrl Shift B'],
-  ['Close pane', 'Ctrl Shift W'],
+  ['Close pane (or click its ✕)', 'Ctrl Shift W'],
   ['Close workspace (all its agents)', 'Ctrl Shift X'],
   ['Next / previous workspace', 'Ctrl Shift ] / ['],
   ['Jump to workspace', 'Ctrl 1-9'],
@@ -545,9 +731,42 @@ function copySel(p) {
 }
 function copyOrPaste(p) { if (!copySel(p)) paste(p); }
 
+// Move focus to the nearest pane in a direction, by on-screen position.
+function focusDir(dir) {
+  const ws = activeWs;
+  if (!ws || !focusedPane || ws.zoom) return;
+  const c = (p) => { const r = p.el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r }; };
+  const from = c(focusedPane);
+  let best = null;
+  for (const p of ws.panes) {
+    if (p === focusedPane) continue;
+    const to = c(p);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const ok = dir === 'ArrowLeft' ? to.r.right <= from.r.left + 2 : dir === 'ArrowRight' ? to.r.left >= from.r.right - 2
+      : dir === 'ArrowUp' ? to.r.bottom <= from.r.top + 2 : to.r.top >= from.r.bottom - 2;
+    if (!ok) continue;
+    const along = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dx) : Math.abs(dy);
+    const across = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dy) : Math.abs(dx);
+    const score = along + across * 2;
+    if (!best || score < best.score) best = { p, score };
+  }
+  if (best) { focusPane(best.p); best.p.term.focus(); }
+}
+
+// Zen: only the panes, nothing else. A pane that needs input still shows its red border.
+function toggleZen() {
+  document.body.classList.toggle('zen');
+  const on = document.body.classList.contains('zen');
+  if (on && activeWs) flashNote(activeWs, 'Zen mode · Ctrl+Shift+F to exit · F11 full screen');
+  requestAnimationFrame(() => activeWs && layoutWs(activeWs));
+}
+
 function keyHandler(e) {
   if (e.type !== 'keydown') return true;
   const p = focusedPane;
+  if (e.key === 'F11') { e.preventDefault(); window.pty.fullscreen(); return false; }
+  if (e.ctrlKey && e.altKey && !e.shiftKey && /^Arrow/.test(e.key)) { e.preventDefault(); focusDir(e.key); return false; }
   // Ctrl+V pastes; Ctrl+C copies only when text is selected (otherwise it still interrupts). Alt+V is left alone for agents' image paste.
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); paste(p); return false; }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'C') && p && p.term.hasSelection()) { e.preventDefault(); copySel(p); return false; }
@@ -563,6 +782,7 @@ function keyHandler(e) {
   else if (k === 'D' || k === 'E') addPaneToActive();
   else if (k === 'ENTER') toggleZoom(p);
   else if (k === 'B') toggleSidebar();
+  else if (k === 'F') toggleZen();
   else if (k === 'W') focusedPane && closePane(focusedPane);
   else if (k === 'X') activeWs && closeGroup(activeWs);
   else if (k === 'C') p && copySel(p);
@@ -674,6 +894,148 @@ function resetPairing() {
   store.set('pairing', null);
   startRelay();
 }
+
+// ======================= agent control API (the `arkmax` command inside panes) =======================
+// Each call arrives with the calling pane's id (main derived it from the pane's private token), so a pane
+// can only ever see and act on its own workspace.
+const MUTATING = new Set(['new-pane', 'send', 'close']);
+const RATE = 10; // mutating calls per minute per pane
+
+function resolvePane(ws, ref) {
+  const s = String(ref || '').trim().toLowerCase();
+  const byN = ws.panes.find((p) => String(p.n) === s.replace(/^\[?0*/, '').replace(/\]$/, ''));
+  if (byN) return byN;
+  const hits = ws.panes.filter((p) => p.agent === s || (p.label && p.label.toLowerCase() === s));
+  if (hits.length === 1) return hits[0];
+  throw new Error(hits.length ? `"${ref}" matches ${hits.length} panes, use its number (arkmax panes)` : `no pane "${ref}" in this workspace (arkmax panes)`);
+}
+
+const paneText = (p, lines) => {
+  const b = p.term.buffer.active;
+  const all = [];
+  for (let y = 0; y < b.length; y++) all.push(b.getLine(y).translateToString(true));
+  while (all.length && !all[all.length - 1].trim()) all.pop();
+  return all.slice(-Math.max(1, Math.min(lines || 60, 2000))).join('\n');
+};
+
+// First agent action in a workspace asks you once; "Allow" is remembered for that workspace.
+function askAllow(ws, caller, what) {
+  if (ws.allowAgents) return Promise.resolve(true);
+  ws.askQ = (ws.askQ || Promise.resolve()).then(() => new Promise((resolve) => {
+    if (ws.allowAgents) return resolve(true);
+    const bar = el('div', 'ask');
+    const a = agentById(caller.agent);
+    const who = el('span', 'tag', '[' + String(caller.n).padStart(2, '0') + '] ' + a.name);
+    who.style.setProperty('--c', a.color);
+    const yes = el('button', 'btn solid', 'Allow in this workspace');
+    const no = el('button', 'btn', 'Deny');
+    bar.append(who, el('span', null, 'wants to ' + what + '. Let agents here open and message panes?'), yes, no);
+    ws.el.append(bar);
+    if (ws !== activeWs) flashNote(activeWs || ws, 'Workspace ' + String(ws.num).padStart(2, '0') + ': an agent is asking to control panes');
+    const done = (ok) => {
+      bar.remove();
+      if (ok) { ws.allowAgents = true; scheduleSave(); }
+      if (focusedPane) focusedPane.term.focus(); // hand the keyboard straight back to your pane
+      resolve(ok);
+    };
+    yes.onclick = () => done(true);
+    no.onclick = () => done(false);
+  }));
+  return ws.askQ;
+}
+
+function rateCheck(p) {
+  const now = Date.now();
+  p.calls = (p.calls || []).filter((t) => now - t < 60000);
+  if (p.calls.length >= RATE) throw new Error(`slow down: at most ${RATE} pane actions per minute`);
+  p.calls.push(now);
+}
+
+const API = {
+  panes(caller) {
+    const ws = caller.ws;
+    return {
+      workspace: wsTitle(ws), max: MAX_PANES,
+      panes: ws.panes.map((p) => ({
+        n: p.n, agent: p.agent, name: p.label || agentById(p.agent).name, status: UI.status(p.status)[1].toLowerCase(),
+        cwd: p.cwd, branch: p.branch || '', lastPrompt: p.lastPrompt || '', self: p === caller, openedBy: p.spawnedBy || null,
+      })),
+    };
+  },
+
+  async 'new-pane'(caller, { agent, prompt, cwd, name }) {
+    const ws = caller.ws;
+    const a = ARKMAX_AGENTS.find((x) => x.id === String(agent || 'shell').toLowerCase());
+    if (!a) throw new Error('unknown agent "' + agent + '"; use one of: ' + ARKMAX_AGENTS.map((x) => x.id).join(', '));
+    if (a.bin && !installed[a.bin]) throw new Error(a.name + ' is not installed on this PC (' + a.install + ')');
+    if (ws.panes.length >= MAX_PANES) throw new Error(`workspace is full (${MAX_PANES} agent panes); close one first`);
+    if (!(await askAllow(ws, caller, 'open a ' + a.name + ' pane'))) throw new Error('denied by the user');
+    const p = await addPane(ws, { agent: a.id, cwd: cwd || caller.cwd, prompt: String(prompt || '').slice(0, 8000), name: String(name || '').slice(0, 30), spawnedBy: caller.n });
+    flashNote(ws, `[${String(caller.n).padStart(2, '0')}] opened [${String(p.n).padStart(2, '0')}] ${a.name}`);
+    return { n: p.n, agent: p.agent, cwd: p.cwd };
+  },
+
+  async send(caller, { pane, text, enter }) {
+    const ws = caller.ws;
+    const t = resolvePane(ws, pane);
+    if (t === caller) throw new Error('that is your own pane');
+    if (!text) throw new Error('nothing to send');
+    if (!(await askAllow(ws, caller, 'message pane [' + String(t.n).padStart(2, '0') + ']'))) throw new Error('denied by the user');
+    // agents get a label so they know another agent is talking; a shell gets the bare command
+    const body = String(text).slice(0, 8000);
+    t.term.paste(t.agent === 'shell' ? body : `[from pane ${caller.n}] ${body}`);
+    if (enter !== false) setTimeout(() => window.pty.write(t.ptyId, '\r'), 150);
+    return { n: t.n };
+  },
+
+  async read(caller, { pane, lines, waitIdle }) {
+    const t = resolvePane(caller.ws, pane);
+    const deadline = Date.now() + Math.min(Number(waitIdle) || 0, 180) * 1000;
+    // idle = not running and no new output for 4s
+    while (Date.now() < deadline && panes.has(t.ptyId) && (t.status === 'running' || Date.now() - (t.lastOut || 0) < 4000)) {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return { n: t.n, agent: t.agent, status: UI.status(t.status)[1].toLowerCase(), text: paneText(t, lines) };
+  },
+
+  context(caller, { op, text }) {
+    const ws = caller.ws;
+    if (op === 'add') {
+      const stamp = new Date().toTimeString().slice(0, 5);
+      ws.notes = (ws.notes + `[pane ${caller.n} | ${caller.agent} | ${stamp}] ${String(text).slice(0, 4000)}\n`).slice(-20000);
+      scheduleSave();
+    } else if (op === 'clear') {
+      ws.notes = '';
+      scheduleSave();
+    }
+    return { notes: ws.notes };
+  },
+
+  notify(caller, { text }) {
+    setStatus(caller, 'input', String(text || 'Needs your attention').slice(0, 200));
+    return { ok: true };
+  },
+
+  close(caller, { pane }) {
+    const t = resolvePane(caller.ws, pane);
+    if (t !== caller && t.spawnedBy !== caller.n) throw new Error('you can only close panes you opened');
+    closePane(t);
+    return { n: t.n };
+  },
+};
+
+window.pty.onApi(async (rid, paneId, cmd, args) => {
+  let result;
+  try {
+    const caller = panes.get(paneId);
+    if (!caller) throw new Error('your pane is gone');
+    if (MUTATING.has(cmd)) rateCheck(caller);
+    result = await API[cmd](caller, args || {});
+  } catch (e) {
+    result = { error: e.message || String(e) };
+  }
+  window.pty.apiReply(rid, result);
+});
 
 // ======================= settings =======================
 let settingsTab = null;
@@ -869,11 +1231,11 @@ function snapshotState() {
     version: 1,
     active: Math.max(0, workspaces.indexOf(activeWs)),
     workspaces: workspaces.filter((ws) => ws.panes.length).map((ws) => ({
-      custom: ws.custom,
+      num: ws.num, custom: ws.custom, auto: ws.auto, ratios: ws.ratios, notes: ws.notes, allowAgents: ws.allowAgents,
       panes: ws.panes.map((p) => {
         let scroll = '';
         try { scroll = p.ser.serialize({ scrollback: SAVE_SCROLLBACK }).slice(-200000); } catch { /* disposed */ }
-        return { agent: p.agent, cwd: p.cwd, sessionId: p.sessionId, armed: p.armed, scroll };
+        return { agent: p.agent, cwd: p.cwd, sessionId: p.sessionId, armed: p.armed, scroll, n: p.n, label: p.label, spawnedBy: p.spawnedBy, lastPrompt: p.lastPrompt };
       }),
     })),
   });
@@ -890,13 +1252,16 @@ window.addEventListener('beforeunload', () => { if (!restoring) window.pty.saveS
 async function restoreState(st) {
   restoring = true;
   for (const w of st.workspaces) {
-    const ws = makeWs(w.custom, host.home);
-    workspaces.push(ws);
+    const ws = makeWs(w.custom, host.home, w);
+    workspaces.push(ws); // saved newest-first already
+    const ratios = w.ratios; // addPane re-tiles as panes arrive; put the saved sizes back once all are in
     for (const p of w.panes) {
       // Claude: reopen the exact chat by id, or its latest one in that folder; Codex: its last session
       const resume = p.agent === 'claude' ? (p.sessionId || p.armed) : p.agent === 'codex' ? p.armed : false;
-      await addPane(ws, { agent: p.agent, cwd: p.cwd, resume, restore: p.scroll, sessionId: p.sessionId, armed: p.armed });
+      const np = await addPane(ws, { agent: p.agent, cwd: p.cwd, resume, restore: p.scroll, sessionId: p.sessionId, armed: p.armed, n: p.n, name: p.label, spawnedBy: p.spawnedBy });
+      np.lastPrompt = p.lastPrompt || '';
     }
+    if (ratios && ratios.key === shapeOf(ws.panes.length).join('-')) { ws.ratios = ratios; layoutWs(ws); }
   }
   restoring = false;
   selectWs(workspaces[st.active] || workspaces[0]);

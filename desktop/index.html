@@ -31,6 +31,8 @@
   .tab.input { background: rgba(255, 42, 42, 0.07); }
   .tab.input::after { content: ''; position: absolute; left: 4px; right: 0; bottom: -1px; height: 3px; background: repeating-linear-gradient(-45deg, var(--red) 0 5px, transparent 5px 10px); }
   .tab .r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .tab .tags { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 1px; }
+  .tab .name.unnamed { color: var(--dim); }
   .tab .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 800; font-size: 13px; }
   .tab .idx { font: 18px/1 var(--font-display); color: var(--faint); grid-row: span 2; align-self: start; }
   .tab.active .idx { color: var(--fg); }
@@ -61,8 +63,31 @@
   #main { flex: 1; position: relative; min-height: 0; }
   .ws { position: absolute; inset: 0; display: none; }
   .ws.active { display: block; }
-  .ws .grid { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1px; background: var(--line); }
-  .ws .grow-row { flex: 1; display: flex; gap: 1px; min-height: 0; }
+  .ws .grid { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .ws .grow-row { flex: 1; display: flex; min-height: 0; min-width: 0; }
+
+  /* resize lines: 1px visible, 9px grab area, light up while hovered or dragged */
+  .gut { flex: none; position: relative; z-index: 4; background: var(--line); transition: background .1s; }
+  .gut.g-col { width: 1px; cursor: col-resize; }
+  .gut.g-row { height: 1px; cursor: row-resize; }
+  .gut::before { content: ''; position: absolute; }
+  .gut.g-col::before { top: 0; bottom: 0; left: -4px; right: -4px; }
+  .gut.g-row::before { left: 0; right: 0; top: -4px; bottom: -4px; }
+  .gut:hover, .gut.drag { background: var(--fg); }
+  .gut.drag { background: var(--red); }
+
+  /* toast + agent permission bar */
+  .toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 12; padding: 8px 14px; background: var(--fg); color: var(--bg);
+    font: 800 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; animation: rise .25s var(--ease) both; transition: opacity .4s; }
+  .toast.out { opacity: 0; }
+  .ask { position: absolute; left: 0; right: 0; top: 0; z-index: 13; display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+    background: var(--panel-2); border-bottom: 2px solid var(--amber); font-size: 12px; }
+  .ask > span:nth-child(2) { flex: 1; min-width: 0; }
+
+  /* zen: nothing but the panes; a pane that needs input keeps a red frame */
+  body.zen #side, body.zen #top, body.zen .pane .ph, body.zen #edge { display: none !important; }
+  body.zen #app { grid-template-columns: 1fr !important; }
+  body.zen .pane.input { box-shadow: inset 0 0 0 2px var(--red); }
   .ws .stash { display: none; }
 
   /* sidebar auto-hide: tucked away, slides over the panes when the mouse touches the left edge */
@@ -81,8 +106,21 @@
   .pane.focused .ph .sq { opacity: 1; }
   .pane .ph .phone { margin-left: auto; color: #0B0B0B; background: var(--fg); padding: 0 6px; font-weight: 800; }
   .pane.remote .tb { background: repeating-linear-gradient(-45deg, transparent 0 10px, rgba(255,255,255,.025) 10px 20px); }
+  .pane .ph .pn { white-space: nowrap; }
+  .pane .ph .by { color: var(--dim); white-space: nowrap; }
+  .pane .ph .tools { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+  .pane .ph .phone + .tools { margin-left: 8px; }
+  .pane .ph .tools .status { margin-right: 6px; }
+  .pane .ph .pb { display: grid; place-items: center; min-width: 20px; height: 18px; padding: 0 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: 800 9px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+  .pane .ph .pb svg { width: 11px; height: 11px; }
+  .pane .ph .pb:hover { border-color: var(--fg); color: var(--fg); }
+  .pane .ph .pb.close:hover { border-color: var(--red); color: var(--red); }
+  .pane .ph .pb.armed { background: var(--red); color: #0B0B0B; border-color: var(--red); padding: 0 6px; }
+  .pane.focused .ph .pb { color: var(--dim); }
+  .ws .grid:has(> .gut, > .grow-row > .gut) .pane.focused { box-shadow: inset 0 0 0 1px var(--c); } /* focus frame only when there are several panes */
   .pane.input .ph { background: var(--red); color: #0B0B0B; }
   .pane.input .ph .sq { background: #0B0B0B; opacity: 1; }
+  .pane.input .ph .pb, .pane.input .ph .by, .pane.input .ph .status { color: #0B0B0B; }
   .pane .tb { flex: 1; min-height: 0; padding: 10px 6px 4px 14px; }
   .pane .tb .xterm { height: 100%; }
 

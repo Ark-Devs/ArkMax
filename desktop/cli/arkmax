@@ -1,0 +1,5 @@
+#!/bin/sh
+# `arkmax` for bash (Git Bash / MSYS, which agents like Claude Code use for their shell tool).
+node_bin="$ARKMAX_NODE"
+command -v cygpath >/dev/null 2>&1 && node_bin="$(cygpath -u "$ARKMAX_NODE")"
+ELECTRON_RUN_AS_NODE=1 exec "$node_bin" "$(dirname "$0")/arkmax-cli.js" "$@"
