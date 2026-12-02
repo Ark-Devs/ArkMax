@@ -44,6 +44,18 @@
   .hosthd { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 8px 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .hosthd .nm { flex: 1; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hosthd .btn { height: 30px; padding: 0 10px; }
+  .projh { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .projh .chev { width: 14px; height: 14px; color: var(--dim); transform: rotate(90deg); transition: transform .15s var(--ease); }
+  .projh.closed .chev { transform: none; }
+  .projh .pn { flex: 1; min-width: 0; font-weight: 800; font-size: 13px; letter-spacing: .05em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wsh { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px 0 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .wsh .wn { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini { display: flex; gap: 2px; flex: none; }
+  .mini .mt { height: 15px; padding: 0 3px; background: var(--c); color: #0B0B0B; font: 800 9px/15px var(--font-mono); text-transform: uppercase; }
+  .sdot { width: 8px; height: 8px; flex: none; }
+  .sdot.running { background: var(--green); animation: blink 1s steps(2) infinite; }
+  .sdot.input { background: var(--red); }
+  .card { margin-left: 12px; }
   .card { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--line); }
   .card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
   .card:active { background: var(--panel-2); }
@@ -270,6 +282,9 @@ function updateLive() {
 }
 
 // ============ list ============
+const collapsed = new Set(store.get('collapsed', []));
+const RANK = { input: 3, running: 2, done: 1, idle: 0 };
+setInterval(() => store.set('collapsed', [...collapsed]), 5000);
 function renderList() {
   const box = $('#hosts');
   box.replaceChildren();
@@ -291,10 +306,42 @@ function renderList() {
       box.append(e);
       continue;
     }
-    h.sessions.forEach((s, i) => {
+    // PROJECT > WORKSPACE > chats, same tree as the PC sidebar (pinned workspaces first)
+    const projects = new Map();
+    for (const s of h.sessions) {
       if (s.status === 'running') nRun++;
-      box.append(card(p.topic, s, i));
-    });
+      const pk = s.pinned ? '\u0000pinned' : (s.projectKey || s.project || 'other');
+      if (!projects.has(pk)) projects.set(pk, { name: s.pinned ? 'Pinned' : (s.project || 'Other'), pinned: !!s.pinned, ws: new Map() });
+      const pr = projects.get(pk);
+      const wk = String(s.ws || s.tab);
+      if (!pr.ws.has(wk)) pr.ws.set(wk, { num: s.ws, name: s.tab, list: [] });
+      pr.ws.get(wk).list.push(s);
+    }
+    let i = 0;
+    for (const [pk, pr] of [...projects].sort((a, b) => (b[1].pinned - a[1].pinned))) {
+      const closed = collapsed.has(p.topic + pk);
+      const ph = el('div', 'projh' + (closed ? ' closed' : ''));
+      const chev = UI.icon('chev');
+      chev.classList.add('chev');
+      ph.append(chev, el('span', 'pn', pr.name), el('span', 'micro', pr.ws.size + (pr.ws.size === 1 ? ' workspace' : ' workspaces')));
+      const worstSt = [...pr.ws.values()].flatMap((w) => w.list).reduce((s, x) => (RANK[x.status] > RANK[s] ? x.status : s), 'idle');
+      if (worstSt === 'input' || worstSt === 'running') ph.append(el('span', 'sdot ' + worstSt));
+      ph.onclick = () => { closed ? collapsed.delete(p.topic + pk) : collapsed.add(p.topic + pk); renderList(); };
+      box.append(ph);
+      if (closed) continue;
+      for (const w of pr.ws.values()) {
+        const wh = el('div', 'wsh');
+        const tags = el('span', 'mini');
+        for (const ag of [...new Set(w.list.map((s) => s.agent))].map(agentById)) {
+          const t = el('span', 'mt', ag.id === 'shell' ? 'sh' : ag.id.slice(0, 2));
+          t.style.setProperty('--c', ag.color);
+          tags.append(t);
+        }
+        wh.append(el('span', 'wn', w.name), tags, el('span', 'micro', w.num ? String(w.num).padStart(2, '0') : ''));
+        box.append(wh);
+        for (const s of w.list) box.append(card(p.topic, s, i++));
+      }
+    }
     if (!h.sessions.length) box.append(el('div', 'empty micro', 'No sessions. Tap New to launch an agent.'));
   }
   $('#nRun').textContent = nRun;
@@ -318,7 +365,7 @@ function fillCard(c, s, a) {
   r1.append(tag, el('span', 'nm', s.title));
   const [cls, label] = UI.status(s.status);
   c.append(r1, el('span', 'status st ' + cls, label));
-  c.append(el('div', 'meta', s.cwd + (s.branch ? '  ⎇ ' + s.branch : '')));
+  c.append(el('div', 'meta', (s.n ? '[' + String(s.n).padStart(2, '0') + '] ' : '') + a.name + ' · ' + s.cwd + (s.branch ? '  ⎇ ' + s.branch : '')));
   if (s.status === 'input' && s.note) c.append(el('div', 'note', '▲ ' + s.note));
   if (s.tail && s.tail.length && s.agent !== 'shell') {
     const t = el('div', 'tail');

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0 (2026-12-02)
+
+Projects → workspaces → chats, on PC and phone.
+
+- New sidebar:
+  - Top actions: **New workspace**, **New project** (pick a folder), **Search** across workspaces and chats.
+  - **Pinned** workspaces sit on top.
+  - **Projects** (one per folder) fold open to their workspaces, and each workspace folds open to its chats.
+- **Workspace rows** show the agent mix and a status dot. Hover to pin or close; double-click to rename.
+- **Chat rows** show the pane number, what it's working on and its status. Click one to jump to that pane.
+- **Project rows** roll up status (red if any chat needs input). Rename a project, collapse it, start a workspace in
+  it, or close it with all its workspaces.
+- A workspace belongs to the folder its first agent starts in. Saved workspaces from 0.5 are placed by their first
+  pane's folder.
+- Ctrl+1–9 follows the sidebar's visible order.
+- Phone: sessions are grouped the same way (Pinned, then project, then workspace, then chat cards), and projects collapse.
+
 ## 0.5.0 (2026-12-02)
 
 Agents can drive ArkMax.

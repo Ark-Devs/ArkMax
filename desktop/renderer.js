@@ -25,7 +25,8 @@ const MAX_PANES = 8; // main agents per workspace; subagents an agent runs insid
 
 // ======================= workspaces =======================
 function newWorkspace(opts) {
-  const ws = makeWs('', (opts && opts.cwd) || focusedPane?.cwd || store.get('lastCwd', host.home));
+  const dir = (opts && (opts.project || opts.cwd)) || activeWs?.project || focusedPane?.cwd || store.get('lastCwd', host.home);
+  const ws = makeWs('', dir, { project: dir });
   workspaces.unshift(ws); // newest on top, older ones move down
   selectWs(ws);
   if (opts && opts.agent) addPane(ws, opts);
@@ -77,6 +78,7 @@ function makeWs(custom, launchCwd, saved) {
   const ws = {
     id: ++wsCounter, num: s.num || ++wsNum, custom: custom || '', auto: s.auto || '', el: el('div', 'ws'), grid: el('div', 'grid'),
     panes: [], zoom: null, launchCwd, nextN: 1, ratios: s.ratios || null, notes: s.notes || '', allowAgents: !!s.allowAgents,
+    project: s.project || launchCwd, pinned: !!s.pinned, // project = the folder this workspace belongs to
   };
   wsNum = Math.max(wsNum, ws.num);
   ws.el.append(ws.grid);
@@ -267,6 +269,7 @@ function showLauncher(ws, asSplit) {
     L.remove();
     ws.launcher = null;
     remember(ws.launchCwd);
+    if (!ws.panes.length) ws.project = ws.launchCwd; // the first agent's folder decides the project
     if (has) addPane(ws, { agent: a.id, cwd: ws.launchCwd });
     else addPane(ws, { agent: 'shell', cwd: ws.launchCwd, run: a.install, note: 'Installing ' + a.name });
   }
@@ -605,74 +608,170 @@ function scheduleTail(p) {
 }
 
 // ======================= sidebar + crumb =======================
+// Sidebar: PINNED workspaces, then PROJECTS (a folder) > WORKSPACES (a group of agents) > CHATS (its panes).
 let renaming = false;
+let sideFilter = '';
+const projMeta = store.get('projects', {}); // project key -> {name, collapsed}
+const saveProj = () => store.set('projects', projMeta);
+const projKey = (path) => String(path || host.home || '').replace(/[\\/]+$/, '').toLowerCase();
+const projName = (path) => (projMeta[projKey(path)] && projMeta[projKey(path)].name) || folderName(path) || 'Home';
+const RANK = { input: 3, running: 2, done: 1, idle: 0 };
+const worst = (list) => list.reduce((s, x) => (RANK[x] > RANK[s] ? x : s), 'idle');
+const wsStatus = (ws) => worst(ws.panes.map((p) => p.status));
+const paneLabel = (p) => p.label || p.lastPrompt || agentById(p.agent).name;
+
+function projectGroups() {
+  const groups = new Map(); // workspaces are newest first, so projects come out by latest activity
+  for (const ws of workspaces) {
+    const key = projKey(ws.project);
+    if (!groups.has(key)) groups.set(key, { key, path: ws.project, list: [] });
+    groups.get(key).list.push(ws);
+  }
+  return [...groups.values()];
+}
+const matches = (ws) => !sideFilter ||
+  [wsTitle(ws), projName(ws.project), ...ws.panes.map(paneLabel)].join(' ').toLowerCase().includes(sideFilter);
+// what Ctrl+1..9 counts: the workspaces you can see, top to bottom
+function sidebarOrder() {
+  const out = workspaces.filter((w) => w.pinned);
+  for (const g of projectGroups()) if (!(projMeta[g.key] || {}).collapsed) out.push(...g.list.filter((w) => !w.pinned));
+  return out;
+}
+
 function renderTabs() {
   if (renaming) return;
   scheduleSave(); // every structural change (open, close, rename, cwd, status) is saved
   const box = $('#tabs');
   box.replaceChildren();
   $('#wsCount').textContent = String(workspaces.length).padStart(2, '0');
-  workspaces.forEach((ws, i) => {
-    const lead = ws.panes.find((p) => p.status === 'input') || ws.panes[0];
-    const a = wsAgent(ws);
-    const t = el('div', 'tab' + (ws === activeWs ? ' active' : '') + (lead && lead.status === 'input' ? ' input' : ''));
-    t.dataset.ws = ws.id;
-    t.style.setProperty('--c', a.color);
-    t.style.setProperty('--i', i);
-    const r1 = el('div', 'r1');
-    const tags = el('span', 'tags');
-    for (const ag of (ws.panes.length ? wsAgents(ws) : [a])) {
-      const tag = el('span', 'tag', ag.id === 'shell' ? 'sh' : ag.id);
-      tag.style.setProperty('--c', ag.color);
-      tags.append(tag);
-    }
-    r1.append(el('span', 'name' + (ws.custom || ws.auto ? '' : ' unnamed'), wsTitle(ws)));
-    t.append(r1, el('span', 'idx', String(ws.num).padStart(2, '0')), tags);
-    if (lead) {
-      const meta = el('div', 'meta');
-      meta.append(el('span', null, UI.shortPath(lead.cwd, host.home)));
-      if (lead.branch) meta.append(el('span', 'br', '⎇ ' + lead.branch));
-      if (ws.panes.length > 1) meta.append(el('span', null, ws.panes.length + 'P'));
-      const [cls, label] = UI.status(lead.status);
-      const st = el('div', 'st');
-      st.append(el('span', 'status ' + cls, label));
-      if (lead.status === 'input' && lead.note) st.append(el('span', 'micro', lead.note));
-      t.append(meta, st);
-      if (lead.agent !== 'shell') t.append(el('div', 'tail', lead.tail[lead.tail.length - 1] || ''));
-    } else {
-      t.append(el('div', 'meta', 'choosing agent…'));
-    }
-    const x = el('button', 'x' + (ws.armed ? ' armed' : ''));
-    x.title = 'Close workspace  Ctrl+Shift+X';
-    if (ws.armed) x.textContent = 'Kill';
-    else x.append(UI.icon('x'));
-    x.onclick = (e) => { e.stopPropagation(); closeGroup(ws); };
-    t.append(x);
-    t.onclick = () => selectWs(ws);
-    t.ondblclick = () => rename(ws, r1);
-    t.onauxclick = (e) => { if (e.button === 1) closeGroup(ws); }; // middle-click, like browser tabs
-    box.appendChild(t);
-  });
+  const pinned = workspaces.filter((w) => w.pinned && matches(w));
+  if (pinned.length) {
+    box.append(el('div', 'side-label', 'Pinned'));
+    for (const ws of pinned) box.append(...wsRows(ws, 0));
+  }
+  box.append(el('div', 'side-label', 'Projects'));
+  for (const g of projectGroups()) {
+    const list = g.list.filter((w) => !w.pinned && matches(w));
+    if (sideFilter && !list.length) continue;
+    box.append(projectRow(g, list));
+    if (!(projMeta[g.key] || {}).collapsed || sideFilter) for (const ws of list) box.append(...wsRows(ws, 1));
+  }
+  if (!workspaces.length) box.append(el('div', 'side-empty', 'No workspaces yet. Ctrl+Shift+T starts one.'));
   renderCrumb();
 }
 
-function rename(ws, row) {
+function statusDot(status) {
+  const d = el('span', 'sdot ' + UI.status(status)[0]);
+  d.title = UI.status(status)[1];
+  return d;
+}
+function rowBtn(icon, title, fn, extra) {
+  const b = el('button', 'rb' + (extra ? ' ' + extra : ''));
+  b.title = title;
+  if (icon) b.append(UI.icon(icon));
+  b.onclick = (e) => { e.stopPropagation(); fn(b); };
+  return b;
+}
+
+function projectRow(g, list) {
+  const meta = projMeta[g.key] || (projMeta[g.key] = {});
+  const r = el('div', 'prow' + (meta.collapsed ? ' closed' : ''));
+  r.title = g.path || '';
+  const chev = UI.icon('chev');
+  chev.classList.add('chev');
+  const name = el('span', 'pname', projName(g.path));
+  const st = worst(g.list.flatMap((w) => w.panes.map((p) => p.status)));
+  r.append(chev, UI.icon('folder'), name, el('span', 'cnt', String(g.list.length)));
+  if (st === 'input' || st === 'running') r.append(statusDot(st)); // a collapsed project still shows red / green
+  const acts = el('span', 'acts');
+  acts.append(rowBtn('plus', 'New workspace in ' + projName(g.path), () => newWorkspace({ project: g.path, cwd: g.path })));
+  const x = rowBtn(meta.armed ? null : 'x', 'Close project (all its workspaces)', () => closeProject(g, meta), meta.armed ? 'armed' : '');
+  if (meta.armed) x.textContent = 'Kill';
+  acts.append(x);
+  r.append(acts);
+  r.onclick = () => { meta.collapsed = !meta.collapsed; saveProj(); renderTabs(); };
+  name.ondblclick = (e) => { e.stopPropagation(); inlineEdit(name, projName(g.path), (v) => { meta.name = v; saveProj(); }); };
+  return r;
+}
+
+function closeProject(g, meta) {
+  const live = g.list.some((w) => w.panes.some((p) => p.agent !== 'shell' || p.status === 'running'));
+  if (live && !meta.armed) {
+    meta.armed = true;
+    renderTabs();
+    setTimeout(() => { if (meta.armed) { meta.armed = false; renderTabs(); } }, 3000);
+    return;
+  }
+  meta.armed = false;
+  for (const ws of [...g.list]) { ws.armed = true; closeGroup(ws); }
+}
+
+function wsRows(ws, level) {
+  const open = ws === activeWs || ws.open;
+  const st = wsStatus(ws);
+  const r = el('div', 'wrow lv' + level + (ws === activeWs ? ' active' : '') + (st === 'input' ? ' input' : ''));
+  r.dataset.ws = ws.id;
+  r.style.setProperty('--c', wsAgent(ws).color);
+  const chev = UI.icon('chev');
+  chev.classList.add('chev');
+  if (open) chev.classList.add('open');
+  chev.onclick = (e) => { e.stopPropagation(); ws.open = !open; if (ws === activeWs && open) ws.open = false; renderTabs(); };
+  const name = el('span', 'wname' + (ws.custom || ws.auto ? '' : ' unnamed'), wsTitle(ws));
+  const tags = el('span', 'mini');
+  for (const a of (ws.panes.length ? wsAgents(ws) : [])) {
+    const t = el('span', 'mt', a.id === 'shell' ? 'sh' : a.id.slice(0, 2));
+    t.style.setProperty('--c', a.color);
+    t.title = a.name;
+    tags.append(t);
+  }
+  r.append(chev, statusDot(st), name, tags, el('span', 'num', String(ws.num).padStart(2, '0')));
+  const acts = el('span', 'acts');
+  acts.append(rowBtn('pin', ws.pinned ? 'Unpin' : 'Pin to top', () => { ws.pinned = !ws.pinned; renderTabs(); }, ws.pinned ? 'on' : ''));
+  const x = rowBtn(ws.armed ? null : 'x', 'Close workspace  Ctrl+Shift+X', () => closeGroup(ws), ws.armed ? 'armed' : '');
+  if (ws.armed) x.textContent = 'Kill';
+  acts.append(x);
+  r.append(acts);
+  r.onclick = () => selectWs(ws);
+  r.ondblclick = (e) => { if (!e.target.closest('button')) inlineEdit(name, wsTitle(ws), (v) => { ws.custom = v; announce(); }); };
+  r.onauxclick = (e) => { if (e.button === 1) closeGroup(ws); }; // middle-click, like browser tabs
+  const rows = [r];
+  if (open) {
+    if (!ws.panes.length) rows.push(el('div', 'crow lv' + (level + 1) + ' muted', 'choosing agent…'));
+    for (const p of ws.panes) {
+      const a = agentById(p.agent);
+      const c = el('div', 'crow lv' + (level + 1) + (p === focusedPane ? ' on' : '') + (p.status === 'input' ? ' input' : ''));
+      c.style.setProperty('--c', a.color);
+      c.title = a.name + ' · ' + (p.cwd || '');
+      const label = p.status === 'input' && p.note ? p.note : paneLabel(p);
+      c.append(el('span', 'bar'), el('span', 'cn', String(p.n).padStart(2, '0')), el('span', 'cl', label), statusDot(p.status));
+      c.onclick = (e) => { e.stopPropagation(); selectWs(ws); focusPane(p); p.term.focus(); renderTabs(); };
+      rows.push(c);
+    }
+  }
+  return rows;
+}
+
+// Rename in place: Enter saves, Esc cancels, empty hands naming back to auto.
+function inlineEdit(target, value, save) {
   renaming = true;
-  const input = el('input');
-  input.value = wsTitle(ws);
-  row.replaceChildren(input);
+  const input = el('input', 'inline');
+  input.value = value;
+  target.replaceWith(input);
   input.focus();
   input.select();
-  const done = (save) => {
+  const done = (ok) => {
     if (!renaming) return;
     renaming = false;
-    if (save) ws.custom = input.value.trim(); // clearing it hands naming back to auto
+    if (ok) save(input.value.trim());
     renderTabs();
-    announce();
   };
-  input.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  input.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+  input.onclick = (e) => e.stopPropagation();
   input.onblur = () => done(true);
 }
+
+$('#sideSearch').addEventListener('input', (e) => { sideFilter = e.target.value.trim().toLowerCase(); renderTabs(); });
+$('#sideSearch').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; sideFilter = ''; renderTabs(); e.target.blur(); } });
 
 function renderCrumb() {
   const c = $('#crumb');
@@ -771,7 +870,7 @@ function keyHandler(e) {
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); paste(p); return false; }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'C') && p && p.term.hasSelection()) { e.preventDefault(); copySel(p); return false; }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-    const ws = workspaces[Number(e.key) - 1];
+    const ws = sidebarOrder()[Number(e.key) - 1];
     if (ws) selectWs(ws);
     return false;
   }
@@ -802,7 +901,13 @@ function cycle(n) {
   selectWs(workspaces[(workspaces.indexOf(activeWs) + n + workspaces.length) % workspaces.length]);
 }
 
-$('#newTab').append(UI.icon('plus'));
+$('#newTab').prepend(UI.icon('plus'));
+$('#newProject').prepend(UI.icon('folder'));
+$('#searchRow').prepend(UI.icon('search'));
+$('#newProject').onclick = async () => {
+  const f = await window.pty.pickFolder(activeWs?.project || store.get('lastCwd', host.home));
+  if (f) newWorkspace({ project: f, cwd: f });
+};
 $('#splitR').append(UI.icon('splitRight'));
 $('#splitD').append(UI.icon('zoom'));
 $('#settingsBtn').append(UI.icon('gear'));
@@ -851,7 +956,8 @@ function announce() {
   announceTimer = setTimeout(() => {
     const sessions = [];
     for (const ws of workspaces) for (const p of ws.panes) {
-      sessions.push({ id: p.id, title: p.title, tab: wsTitle(ws), agent: p.agent, status: p.status, note: p.note,
+      sessions.push({ id: p.id, title: paneLabel(p), n: p.n, tab: wsTitle(ws), ws: ws.num, pinned: ws.pinned,
+        project: projName(ws.project), projectKey: projKey(ws.project), agent: p.agent, status: p.status, note: p.note,
         cwd: UI.shortPath(p.cwd, host.home), branch: p.branch, cols: p.term.cols, rows: p.term.rows, tail: p.tail, remote: !!p.remote });
     }
     const agents = ARKMAX_AGENTS.filter((a) => !a.bin || installed[a.bin]).map((a) => a.id);
@@ -1232,6 +1338,7 @@ function snapshotState() {
     active: Math.max(0, workspaces.indexOf(activeWs)),
     workspaces: workspaces.filter((ws) => ws.panes.length).map((ws) => ({
       num: ws.num, custom: ws.custom, auto: ws.auto, ratios: ws.ratios, notes: ws.notes, allowAgents: ws.allowAgents,
+      project: ws.project, pinned: ws.pinned,
       panes: ws.panes.map((p) => {
         let scroll = '';
         try { scroll = p.ser.serialize({ scrollback: SAVE_SCROLLBACK }).slice(-200000); } catch { /* disposed */ }
@@ -1252,7 +1359,7 @@ window.addEventListener('beforeunload', () => { if (!restoring) window.pty.saveS
 async function restoreState(st) {
   restoring = true;
   for (const w of st.workspaces) {
-    const ws = makeWs(w.custom, host.home, w);
+    const ws = makeWs(w.custom, host.home, { ...w, project: w.project || (w.panes[0] && w.panes[0].cwd) || host.home }); // 0.5 saves had no project: use the first pane's folder
     workspaces.push(ws); // saved newest-first already
     const ratios = w.ratios; // addPane re-tiles as panes arrive; put the saved sizes back once all are in
     for (const p of w.panes) {
