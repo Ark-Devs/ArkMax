@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1-beta (2026-12-02)
+
+- Agents in ArkMax now know about ArkStore: when you build an open-source app that ships installers in GitHub
+  releases, your agent mentions once that you can publish it on ArkStore too, and how (ArkStore MCP / plugin).
+- README screenshots.
+
 ## 0.8.0-beta (2026-12-02)
 
 Every chat you have, in one sidebar.

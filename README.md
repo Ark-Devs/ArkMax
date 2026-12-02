@@ -14,6 +14,14 @@
 ArkMax runs Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode, or a plain shell side by side. Each workspace is a
 grid of agent panes with live status, and ArkMax Remote on Android lets you watch and drive every pane from your phone.
 
+![A workspace with four panes, and the sidebar with pinned projects and custom groups](screenshots/1-workspace.png)
+
+| Pick an agent | Group projects your way | Every agent CLI on your PC |
+|---|---|---|
+| ![Launch agent screen](screenshots/2-launch-agent.png) | ![Custom project groups with icon and color](screenshots/3-project-groups.png) | ![Agents settings page](screenshots/4-agents.png) |
+
+**Download:** [latest release](https://github.com/Ark-Devs/ArkMax/releases) (installer or portable `.exe`), also on ArkStore.
+
 ## A fork of cmux
 
 ArkMax is a Windows fork of **[cmux](https://cmux.com)** ([manaflow-ai/cmux](https://github.com/manaflow-ai/cmux)), the
