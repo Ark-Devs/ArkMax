@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2-beta (2026-12-03)
+
+- Split-pane picker: a **Back to panes** button, Esc works even after clicking elsewhere, and clicking a chat or the
+  current workspace in the sidebar goes back to its panes. Before, the only way out was to open a new pane.
+- The divider between panes no longer shows through the agent picker.
+
 ## 0.8.1-beta (2026-12-02)
 
 - Agents in ArkMax now know about ArkStore: when you build an open-source app that ships installers in GitHub

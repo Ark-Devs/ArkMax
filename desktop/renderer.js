@@ -69,6 +69,8 @@ function wake(ws) {
 
 function selectWs(ws, pick) { // pick: the pane to focus (else the last focused one in that workspace)
   if (ws && ws.dormant) setTimeout(() => wake(ws));
+  // clicking a chat, or the workspace you're already on, leaves a split-pane picker and shows the panes again
+  if (ws && ws.launcher && ws.panes.length && (pick || ws === activeWs)) { ws.launcher.remove(); ws.launcher = null; }
   activeWs = ws;
   for (const w of workspaces) w.el.classList.toggle('active', w === ws);
   $('#empty').classList.toggle('on', !ws);
@@ -232,8 +234,16 @@ function showLauncher(ws, asSplit) {
   ws.el.appendChild(L);
 
   const head = el('div', 'lh');
-  head.append(el('span', 'micro bracket', asSplit ? 'split pane' : 'new workspace'),
-    el('span', 'micro', 'unit / ws-' + String(ws.id).padStart(2, '0') + ' · ' + host.hostName));
+  const tag = el('span', null);
+  tag.append(el('span', 'micro bracket', asSplit ? 'split pane' : 'new workspace'));
+  if (ws.panes.length) { // a way back that doesn't depend on keyboard focus
+    const back = el('button', 'back', 'Back to panes');
+    back.prepend(UI.icon('back'));
+    back.title = 'Back to this workspace’s panes  Esc';
+    back.onclick = () => closeLauncher(ws);
+    tag.append(back);
+  }
+  head.append(tag, el('span', 'micro', 'unit / ws-' + String(ws.id).padStart(2, '0') + ' · ' + host.hostName));
   const body = el('div', 'body');
   const left = el('div');
   const h = el('h1', 'display');
@@ -293,14 +303,21 @@ function showLauncher(ws, asSplit) {
     if (n >= 1 && n <= ARKMAX_AGENTS.length) {
       const a = ARKMAX_AGENTS[n - 1];
       launch(a, !a.bin || installed[a.bin]);
-    } else if (e.key === 'Escape') {
-      L.remove();
-      ws.launcher = null;
-      if (!ws.panes.length) closeWorkspace(ws);
-      else focusedPane && focusedPane.term.focus();
-    }
+    } else if (e.key === 'Escape') closeLauncher(ws);
   };
   setTimeout(() => L.focus());
+}
+
+// Leave the agent picker: back to the panes, or drop the workspace if it never got one.
+function closeLauncher(ws) {
+  if (!ws || !ws.launcher) return;
+  ws.launcher.remove();
+  ws.launcher = null;
+  if (!ws.panes.length) return closeWorkspace(ws);
+  const p = ws.panes.includes(focusedPane) ? focusedPane : ws.panes[0];
+  focusPane(p);
+  p.term.focus();
+  renderTabs();
 }
 
 function remember(dir) {
@@ -1124,6 +1141,7 @@ function keyHandler(e) {
 }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#settings').classList.contains('on')) closeSettings();
+  else if (e.key === 'Escape' && activeWs && activeWs.launcher) closeLauncher(activeWs); // Esc works even when focus is elsewhere
   else if (e.target === document.body || e.target.id === 'remote') keyHandler(e);
 });
 function cycle(n) {
