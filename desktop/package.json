@@ -1,7 +1,7 @@
 {
   "name": "arkmax",
   "productName": "ArkMax",
-  "version": "0.8.2-beta",
+  "version": "0.8.3-beta",
   "description": "ArkMax: a terminal for AI coding agents with live status and a QR-paired phone remote",
   "main": "main.js",
   "license": "GPL-3.0-or-later",

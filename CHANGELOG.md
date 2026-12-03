@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.3-beta (2026-12-03) · Remote 0.6.1
+
+Security: replay protection for the phone remote.
+
+- Every phone ↔ PC message now carries, inside the encryption, the sender's random id for the connection, a counter
+  and the send time. A captured message sent again, a message reflected back to its sender, or one more than five
+  minutes old is dropped. Before this, anyone who could see relay traffic could resend a captured "type this" message
+  and the PC would accept it.
+- **Update both apps:** ArkMax 0.8.3-beta and ArkMax Remote 0.6.1 only accept each other. An older phone app can no
+  longer type into the PC.
+- Phone and PC clocks must agree within five minutes (both normally use network time).
+- `node tests/rc-replay.test.js` checks this.
+
 ## 0.8.2-beta (2026-12-03)
 
 - Split-pane picker: a **Back to panes** button, Esc works even after clicking elsewhere, and clicking a chat or the
