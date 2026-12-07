@@ -21,6 +21,23 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* blocked */ } },
 };
 
+// ---------- themes: CSS variable sets in shared/theme.css (html[data-theme]); terminals take theirs from --t-* ----------
+const THEMES = [
+  { id: 'brutal', name: 'Brutal', sw: ['#0B0B0B', '#EAEAEA', '#FF2A2A'] },
+  { id: 'minimal', name: 'Minimal dark', sw: ['#141414', '#E8E8E8', '#61AFEF'] },
+  { id: 'light', name: 'Light', sw: ['#FAFAF7', '#18181B', '#D7263D'] },
+  { id: 'brutal-light', name: 'Brutal light', sw: ['#F4F1E8', '#0B0B0B', '#FF2A2A'] },
+  { id: 'midnight', name: 'Midnight blue', sw: ['#0A0F1F', '#DCE5FF', '#7AA2FF'] },
+];
+function applyTheme(id) {
+  const t = THEMES.find((x) => x.id === id) ? id : 'brutal';
+  if (t === 'brutal') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  store.set('theme', t);
+  const th = UI.termTheme();
+  for (const p of panes.values()) p.term.options.theme = th; // open terminals recolor live
+}
+applyTheme(store.get('theme', 'brutal'));
+
 const MAX_PANES = 8; // main agents per workspace; subagents an agent runs inside its own pane don't count
 
 // ======================= workspaces =======================
@@ -277,6 +294,9 @@ function showLauncher(ws, asSplit) {
         b.append(ed);
       }
       b.onclick = () => launch(a, has);
+      b.title = 'Click to start · drag onto another tile to move it there';
+      makeDraggable(b, { agent: a.id }, drawAgents);
+      dropTarget(b, (x) => { if (x.agent && x.agent !== a.id) moveAgent(x.agent, a.id); });
       grid.append(b);
     });
     const add = el('button', 'agent add');
@@ -287,47 +307,9 @@ function showLauncher(ws, asSplit) {
 
   // add / edit one of your own agents in place of the grid
   function agentForm(a) {
-    const f = el('form', 'aform');
-    const field = (label, input) => { const w = el('label', 'af'); w.append(el('span', 'micro', label), input); return w; };
-    const name = el('input'); name.value = a ? a.name : ''; name.placeholder = 'Llama'; name.required = true; name.maxLength = 24;
-    const cmd = el('input'); cmd.value = a ? a.cmd : ''; cmd.placeholder = 'ollama run llama3.2'; cmd.required = true;
-    cmd.spellcheck = false;
-    const fdir = el('input'); fdir.value = a ? a.cwd || '' : ''; fdir.placeholder = 'Optional: always start in this folder';
-    fdir.spellcheck = false;
-    const pick = el('button', 'btn', 'Browse');
-    pick.type = 'button';
-    pick.onclick = async () => { const d = await window.pty.pickFolder(fdir.value || ws.launchCwd); if (d) fdir.value = d; };
-    const drow = el('div', 'arow'); drow.append(fdir, pick);
-    let color = a ? a.color : GCOLORS[customAgents.length % GCOLORS.length];
-    const sw = el('div', 'aswatch');
-    for (const c of GCOLORS) {
-      const s = el('button', 'pc sw' + (c === color ? ' on' : ''));
-      s.type = 'button'; s.style.background = c;
-      s.onclick = () => { color = c; sw.querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === s)); };
-      sw.append(s);
-    }
-    const acts = el('div', 'aacts');
-    const save = el('button', 'btn solid', a ? 'Save' : 'Add agent'); save.type = 'submit';
-    const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
-    cancel.onclick = () => { f.replaceWith(grid); drawAgents(); L.focus(); };
-    acts.append(save, cancel);
-    if (a) {
-      const del = el('button', 'btn danger', 'Delete'); del.type = 'button';
-      del.onclick = () => { saveCustomAgents(customAgents.filter((x) => x.id !== a.id)); cancel.onclick(); };
-      acts.append(del);
-    }
-    f.append(el('div', 'micro bracket', a ? 'edit agent' : 'new agent'),
-      field('Name', name), field('Command to start it (typed into PowerShell)', cmd), field('Folder', drow), field('Color', sw), acts);
-    f.onsubmit = (e) => {
-      e.preventDefault();
-      const entry = { id: a ? a.id : 'c-' + (name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent') + '-' + Date.now().toString(36).slice(-4),
-        name: name.value.trim(), cmd: cmd.value.trim(), cwd: fdir.value.trim(), color };
-      saveCustomAgents(a ? customAgents.map((x) => (x.id === a.id ? entry : x)) : [...customAgents, entry]);
-      cancel.onclick();
-    };
-    f.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cancel.onclick(); }; // typing here never launches
+    const f = buildAgentForm(a, ws.launchCwd, () => { f.replaceWith(grid); drawAgents(); L.focus(); });
     grid.replaceWith(f);
-    name.focus();
+    f.querySelector('input').focus();
   }
 
   const change = el('button', 'btn', 'Change');
@@ -416,6 +398,50 @@ function closeLauncher(ws) {
   renderTabs();
 }
 
+// The add / edit form for your own agents (launcher and Settings > Agents). onDone runs after save, cancel or delete.
+function buildAgentForm(a, startDir, onDone) {
+    const f = el('form', 'aform');
+    const field = (label, input) => { const w = el('label', 'af'); w.append(el('span', 'micro', label), input); return w; };
+    const name = el('input'); name.value = a ? a.name : ''; name.placeholder = 'Llama'; name.required = true; name.maxLength = 24;
+    const cmd = el('input'); cmd.value = a ? a.cmd : ''; cmd.placeholder = 'ollama run llama3.2'; cmd.required = true;
+    cmd.spellcheck = false;
+    const fdir = el('input'); fdir.value = a ? a.cwd || '' : ''; fdir.placeholder = 'Optional: always start in this folder';
+    fdir.spellcheck = false;
+    const pick = el('button', 'btn', 'Browse');
+    pick.type = 'button';
+    pick.onclick = async () => { const d = await window.pty.pickFolder(fdir.value || startDir); if (d) fdir.value = d; };
+    const drow = el('div', 'arow'); drow.append(fdir, pick);
+    let color = a ? a.color : GCOLORS[customAgents.length % GCOLORS.length];
+    const sw = el('div', 'aswatch');
+    for (const c of GCOLORS) {
+      const s = el('button', 'pc sw' + (c === color ? ' on' : ''));
+      s.type = 'button'; s.style.background = c;
+      s.onclick = () => { color = c; sw.querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === s)); };
+      sw.append(s);
+    }
+    const acts = el('div', 'aacts');
+    const save = el('button', 'btn solid', a ? 'Save' : 'Add agent'); save.type = 'submit';
+    const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
+    cancel.onclick = () => onDone();
+    acts.append(save, cancel);
+    if (a) {
+      const del = el('button', 'btn danger', 'Delete'); del.type = 'button';
+      del.onclick = () => { saveCustomAgents(customAgents.filter((x) => x.id !== a.id)); cancel.onclick(); };
+      acts.append(del);
+    }
+    f.append(el('div', 'micro bracket', a ? 'edit agent' : 'new agent'),
+      field('Name', name), field('Command to start it (typed into PowerShell)', cmd), field('Folder', drow), field('Color', sw), acts);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const entry = { id: a ? a.id : 'c-' + (name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent') + '-' + Date.now().toString(36).slice(-4),
+        name: name.value.trim(), cmd: cmd.value.trim(), cwd: fdir.value.trim(), color };
+      saveCustomAgents(a ? customAgents.map((x) => (x.id === a.id ? entry : x)) : [...customAgents, entry]);
+      cancel.onclick();
+    };
+    f.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cancel.onclick(); }; // typing here never launches
+    return f;
+}
+
 // ---------- your own agents (launcher tiles that type a command into a new pane) ----------
 let customAgents = store.get('customAgents', []); // [{id, name, cmd, cwd, color}]
 function syncCustomAgents() {
@@ -423,6 +449,20 @@ function syncCustomAgents() {
   for (let i = ARKMAX_AGENTS.length - 1; i >= 0; i--) if (ARKMAX_AGENTS[i].custom) ARKMAX_AGENTS.splice(i, 1);
   ARKMAX_AGENTS.splice(ARKMAX_AGENTS.length - 1, 0, ...customAgents.map((c) => ({
     id: c.id, name: c.name, vendor: 'Custom', bin: null, color: c.color, install: null, cmd: c.cmd, cwd: c.cwd, custom: true })));
+  applyAgentOrder();
+}
+// Your tile order (drag in the launcher). Agents you haven't placed keep their default spot after the placed ones.
+const DEFAULT_RANK = new Map(ARKMAX_AGENTS.map((a, i) => [a.id, i]));
+function applyAgentOrder() {
+  const order = store.get('agentOrder', []);
+  const rank = (a) => { const i = order.indexOf(a.id); return i >= 0 ? i : order.length + (DEFAULT_RANK.has(a.id) ? DEFAULT_RANK.get(a.id) : 50); };
+  ARKMAX_AGENTS.sort((a, b) => rank(a) - rank(b));
+}
+function moveAgent(id, beforeId) {
+  const ids = ARKMAX_AGENTS.map((a) => a.id).filter((x) => x !== id);
+  ids.splice(ids.indexOf(beforeId), 0, id);
+  store.set('agentOrder', ids);
+  applyAgentOrder();
 }
 function saveCustomAgents(list) { customAgents = list; store.set('customAgents', list); syncCustomAgents(); renderTabs(); }
 syncCustomAgents();
@@ -803,7 +843,7 @@ let dragging = null; // {proj: key} | {pg: id} | {dir: path}
 const dropHandlers = new WeakMap(); // element -> onDrop(data)
 function makeDraggable(row, data, after) {
   row.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || e.target.closest('button:not(.fchip), input, .aedit, .fx')) return;
+    if (e.button !== 0 || e.target.closest('button:not(.fchip):not(.agent), input, .aedit, .fx')) return;
     const x0 = e.clientX, y0 = e.clientY;
     let over = null;
     const move = (m) => {
@@ -824,7 +864,10 @@ function makeDraggable(row, data, after) {
       document.body.classList.remove('dragmode');
       over?.classList.remove('dropon');
       // swallow the click that follows a drag, so dropping doesn't also open or collapse the row
-      window.addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+      // (only the click that comes with this release: the guard expires right after, so it can't eat a later click)
+      const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }));
       if (over && over !== row) dropHandlers.get(over)(d);
       (after || renderTabs)();
     };
@@ -1342,6 +1385,21 @@ $('#side').addEventListener('mouseleave', () => { if (document.body.classList.co
 $('#sideBtn').onclick = toggleSidebar;
 applySidebar();
 $('#settingsBtn').onclick = () => openSettings();
+$('#themeBtn').append(UI.icon('theme'));
+$('#themeBtn').onclick = (e) => {
+  e.stopPropagation();
+  popMenu($('#themeBtn'), (m, close) => {
+    m.append(el('div', 'micro ph', 'Theme · also recolors the terminals'));
+    const cur = store.get('theme', 'brutal');
+    for (const t of THEMES) {
+      const b = popItem(t.name, () => { applyTheme(t.id); close(); }, '', null, t.id === cur);
+      const sw = el('span', 'tsw');
+      for (const c of t.sw) { const i = el('i'); i.style.background = c; sw.append(i); }
+      b.querySelector('.pg').replaceWith(sw);
+      m.append(b);
+    }
+  });
+};
 $('#remote').onclick = () => openSettings('pairing');
 
 // ======================= remote control (QR pairing) =======================
@@ -1637,20 +1695,42 @@ function pagePairing(body) {
   body.append(g);
 }
 
+let agentFormOpen = null; // Settings > Agents: null, 'new', or the id being edited
 function pageAgents(body) {
-  header(body, 'Agents', 'cli tools on path');
+  const add = el('button', 'btn solid', '+ Add agent');
+  add.onclick = () => { agentFormOpen = 'new'; renderSettings(); };
+  header(body, 'Agents', 'drag to reorder · same order as the launcher', add);
+  if (agentFormOpen) {
+    const a = agentFormOpen === 'new' ? null : ARKMAX_AGENTS.find((x) => x.id === agentFormOpen && x.custom);
+    const f = buildAgentForm(a, store.get('lastCwd', host.home), () => { agentFormOpen = null; renderSettings(); });
+    f.classList.add('inset');
+    body.append(f);
+    setTimeout(() => f.querySelector('input').focus());
+  }
   const rows = el('div', 'rows');
   ARKMAX_AGENTS.forEach((a, i) => {
     const has = !a.bin || installed[a.bin];
-    const r = el('div', 'row');
+    const r = el('div', 'row agrow');
+    r.title = 'Drag to reorder';
     const t = el('div', 't');
     const tag = el('span', 'tag', a.vendor);
     tag.style.setProperty('--c', a.color);
     t.append(a.name + '  ', tag);
+    const btns = el('span', 'abtns');
+    if (a.custom) {
+      const ed = el('button', 'btn', 'Edit');
+      ed.onclick = () => { agentFormOpen = a.id; renderSettings(); };
+      btns.append(ed);
+    }
     const go = el('button', has ? 'btn' : 'btn danger', has ? 'Launch' : 'Install');
-    go.onclick = () => { closeSettings(); newWorkspace({ agent: has ? a.id : 'shell', run: has ? undefined : a.install, cwd: store.get('lastCwd', host.home) }); };
-    r.append(el('span', 'no', String(i + 1).padStart(2, '0')), t, go);
-    r.append(el('div', 'd', a.bin ? (installed[a.bin] || 'not installed · ' + a.install) : 'PowerShell, always available'));
+    go.onclick = () => { closeSettings(); newWorkspace({ agent: has ? a.id : 'shell', run: has ? undefined : a.install, cwd: a.custom && a.cwd ? a.cwd : store.get('lastCwd', host.home) }); };
+    btns.append(go);
+    r.append(el('span', 'no', String(i + 1).padStart(2, '0')), t, btns);
+    const desc = a.custom ? '> ' + a.cmd + (a.cwd ? '  ·  starts in ' + a.cwd : '')
+      : a.bin ? (installed[a.bin] || 'not installed · ' + a.install) : 'PowerShell, always available';
+    r.append(el('div', 'd', desc));
+    makeDraggable(r, { agent: a.id }, renderSettings);
+    dropTarget(r, (x) => { if (x.agent && x.agent !== a.id) moveAgent(x.agent, a.id); });
     rows.append(r);
   });
   body.append(rows);
@@ -1690,8 +1770,60 @@ function pagePlugins(body) {
   body.append(rows);
 }
 
+// Share your Claude skills with Codex, Copilot and Gemini (Tauri build only: links are made by the Rust side).
+let shareState = null;
+let shareBusy = '';
+function shareSkillsPanel(body) {
+  if (!window.pty.skillsShareStatus) return;
+  const plugins = store.get('shareSkillPlugins', false);
+  const box = el('div', 'share');
+  const head = el('div', 'shh');
+  head.append(el('b', null, 'Share with other agents'),
+    el('span', 'micro', 'links your Claude skills into each agent’s skills folder · edits stay in one place · never overwrites a skill an agent already has'));
+  box.append(head);
+  if (!shareState) {
+    box.append(el('div', 'micro', 'checking…'));
+    window.pty.skillsShareStatus(plugins).then((st) => { shareState = st; if (settingsTab === 'skills') renderSettings(); });
+    body.append(box);
+    return;
+  }
+  const inc = el('label', 'shinc');
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = plugins;
+  cb.onchange = () => { store.set('shareSkillPlugins', cb.checked); shareState = null; renderSettings(); };
+  inc.append(cb, ' Include skills from your enabled Claude plugins  (' + shareState.sources + ' skills to share)');
+  box.append(inc);
+  for (const t of shareState.targets) {
+    const r = el('div', 'shrow');
+    const txt = el('div', 'sht');
+    txt.append(el('b', null, t.name), el('span', 'micro', UI.shortPath(t.dir, host.home) + ' · ' + t.total + ' skills there' + (t.on ? ' · ' + t.linked + ' shared by ArkMax' : '')));
+    const run = async (on) => {
+      shareBusy = t.id; renderSettings();
+      try {
+        const res = await window.pty.skillsShare(t.id, on, store.get('shareSkillPlugins', false));
+        const sk = res.skipped.length ? ' · ' + res.skipped.length + ' skipped (already there: ' + res.skipped.slice(0, 4).join(', ') + (res.skipped.length > 4 ? '…' : '') + ')' : '';
+        toast(on ? t.name + ': ' + res.linked + ' skills shared' + sk : t.name + ': stopped sharing (' + res.removed + ' links removed)');
+      } catch (e) { toast('Sharing failed: ' + e); }
+      shareBusy = ''; shareState = null; renderSettings();
+    };
+    const btns = el('span', 'abtns');
+    if (shareBusy === t.id) btns.append(el('span', 'micro', 'working…'));
+    else if (t.on) {
+      const sync = el('button', 'btn', 'Sync'); sync.title = 'Add new skills, drop links to deleted ones'; sync.onclick = () => run(true);
+      const off = el('button', 'btn', 'Stop sharing'); off.onclick = () => run(false);
+      btns.append(sync, off);
+    } else {
+      const on = el('button', 'btn solid', 'Share'); on.onclick = () => run(true);
+      btns.append(on);
+    }
+    r.append(txt, btns);
+    box.append(r);
+  }
+  body.append(box);
+}
+
 function pageSkills(body) {
-  header(body, 'Skills', 'claude code + codex · read only');
+  header(body, 'Skills', 'claude code + codex · share them with every agent');
+  shareSkillsPanel(body);
   if (!inv) return;
   filterBox(body, 'Filter skills…');
   const groups = [

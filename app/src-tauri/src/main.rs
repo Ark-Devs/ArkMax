@@ -7,6 +7,7 @@ mod clip;
 mod history;
 mod pty;
 mod server;
+mod skills;
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -214,6 +215,7 @@ fn main() {
             server::api_reply,
             history::history_list, history::history_title, history::usage_scan, history::inventory,
             clip::clip_read, clip::clip_write,
+            skills::skills_share_status, skills::skills_share,
             host_info, agents_detect, git_branch, dialog_folder, win_fullscreen, win_flash,
             state_load, state_save, legacy_local_storage, app_exit,
         ])

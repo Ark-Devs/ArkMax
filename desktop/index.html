@@ -143,7 +143,11 @@
   .tab .x.armed { background: var(--red); border-color: var(--red); color: #0B0B0B; }
   .tab input { width: 100%; height: 20px; border: 1px solid var(--fg); background: var(--bg); color: var(--fg); font: 800 13px var(--font-mono); padding: 0 4px; outline: none; }
 
-  #foot { border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; }
+  #foot { border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto auto; }
+  #themeBtn { width: 46px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--dim); display: grid; place-items: center; }
+  #themeBtn:hover { background: var(--fg); color: var(--bg); }
+  .pop .tsw { display: inline-flex; width: 34px; height: 16px; border: 1px solid var(--line); }
+  .pop .tsw i { flex: 1; }
   #remote { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px; border: 0; border-right: 1px solid var(--line); background: transparent; text-align: left; }
   #remote:hover { background: var(--panel); }
   #settingsBtn { width: 46px; border: 0; background: transparent; color: var(--dim); display: grid; place-items: center; }
@@ -245,6 +249,22 @@
   .agent.custom .aedit { position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; display: none; place-items: center; border: 1px solid currentColor; }
   .agent.custom:hover .aedit { display: grid; }
   .agent .aedit svg { width: 12px; height: 12px; }
+  .agent.dragging, .agrow.dragging { opacity: .35; }
+  .agrow { cursor: grab; }
+  .agrow.dropon { box-shadow: inset 0 3px 0 var(--fg); }
+  .agrow .abtns { display: flex; gap: 8px; }
+  .aform.inset { margin: 0 40px 24px; max-width: 720px; }
+  /* Settings > Skills: share with other agents */
+  .share { margin: 0 40px 28px; border: 1px solid var(--line); }
+  .share .shh { display: grid; gap: 4px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .share .shh b { font: 800 14px var(--font-mono); text-transform: uppercase; letter-spacing: .03em; }
+  .share .shh .micro { text-transform: none; letter-spacing: 0; }
+  .share .shinc { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line); color: var(--dim); cursor: pointer; }
+  .share .shrow { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
+  .share .shrow + .shrow { border-top: 1px solid var(--line); }
+  .share .sht { flex: 1; display: grid; gap: 4px; }
+  .share .sht .micro { text-transform: none; letter-spacing: 0; }
+  .agent.dropon { box-shadow: inset 0 0 0 2px var(--fg); }
   .agent.add { background: var(--bg); color: var(--dim); }
   .agent.add .k { color: var(--dim); }
   .agent.add::before { background: repeating-linear-gradient(180deg, var(--dim) 0 6px, transparent 6px 12px); }
@@ -366,6 +386,7 @@
     <nav id="tabs"></nav>
     <div id="foot">
       <button id="remote" title="Pair your phone"></button>
+      <button id="themeBtn" title="Theme"></button>
       <button id="settingsBtn" title="Settings  Ctrl+,"></button>
     </div>
   </aside>

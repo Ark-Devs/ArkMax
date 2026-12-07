@@ -8,4 +8,4 @@ window.ARKMAX_AGENTS = [
   { id: 'opencode', name: 'OpenCode', vendor: 'SST', bin: 'opencode', color: '#FFD23F', install: 'npm i -g opencode-ai' },
   { id: 'shell', name: 'Shell', vendor: 'PowerShell', bin: null, color: '#EAEAEA', install: null },
 ];
-window.agentById = (id) => ARKMAX_AGENTS.find((a) => a.id === id) || ARKMAX_AGENTS[ARKMAX_AGENTS.length - 1];
+window.agentById = (id) => ARKMAX_AGENTS.find((a) => a.id === id) || ARKMAX_AGENTS.find((a) => a.id === 'shell');

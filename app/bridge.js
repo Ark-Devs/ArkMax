@@ -48,6 +48,8 @@
     gitBranch: (cwd) => invoke('git_branch', { cwd }),
     pickFolder: (start) => invoke('dialog_folder', { start: start || null }),
     inventory: () => invoke('inventory'),
+    skillsShareStatus: (plugins) => invoke('skills_share_status', { plugins: !!plugins }),
+    skillsShare: (target, on, plugins) => invoke('skills_share', { target, on, plugins: !!plugins }),
     flash: () => { invoke('win_flash'); },
   };
 
@@ -77,8 +79,8 @@
   const css = document.createElement('style');
   css.textContent = `
     #winctl { position: fixed; top: 0; right: 0; z-index: 40; display: flex; height: 44px; }
-    #winctl button { width: 46px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: #EAEAEA; cursor: default; }
-    #winctl button:hover { background: rgba(255,255,255,.08); }
+    #winctl button { width: 46px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: var(--fg); cursor: default; }
+    #winctl button:hover { background: var(--panel-2); }
     #winctl button.x:hover { background: #E81123; color: #fff; }
     #top { padding-right: 150px !important; }`;
   document.addEventListener('DOMContentLoaded', () => {

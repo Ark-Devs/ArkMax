@@ -31,6 +31,53 @@
   --t-blue: #4D8DFF; --t-magenta: #E36BFF; --t-cyan: #2EE6E6; --t-white: #CFCFCF;
   --t-bright-black: #5A5A5A; --t-bright-red: #FF7A7A; --t-bright-green: #8CFF6B; --t-bright-yellow: #FFE27A;
   --t-bright-blue: #85B0FF; --t-bright-magenta: #F0A1FF; --t-bright-cyan: #7AF5F5; --t-bright-white: #FFFFFF;
+  --scan: rgba(255, 255, 255, 0.018);
+}
+
+/* ---------- themes (html[data-theme]); the default above is "brutal". Each also recolors the terminals. ---------- */
+:root[data-theme="minimal"] {
+  --font-display: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  --bg: #141414; --panel: #1A1A1A; --panel-2: #202020; --line: #2A2A2A;
+  --fg: #E8E8E8; --dim: #9A9A9A; --faint: #555555;
+  --red: #FF5C5C; --green: #5BD66F; --amber: #E8B04A; --scan: transparent;
+  --t-bg: #141414; --t-fg: #E0E0E0; --t-cursor: #E8E8E8; --t-selection: rgba(255, 255, 255, 0.16);
+  --t-black: #1E1E1E; --t-red: #E06C75; --t-green: #98C379; --t-yellow: #E5C07B;
+  --t-blue: #61AFEF; --t-magenta: #C678DD; --t-cyan: #56B6C2; --t-white: #ABB2BF;
+  --t-bright-black: #5C6370; --t-bright-red: #EF8A92; --t-bright-green: #B5D99C; --t-bright-yellow: #F0D199;
+  --t-bright-blue: #8CC5F5; --t-bright-magenta: #D9A0E8; --t-bright-cyan: #82CDD8; --t-bright-white: #F2F2F2;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --font-display: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  --bg: #FAFAF7; --panel: #F1F1EC; --panel-2: #E8E8E2; --line: #D8D8D0;
+  --fg: #18181B; --dim: #6B6B66; --faint: #A8A8A0;
+  --red: #D7263D; --green: #1F9D3A; --amber: #C27C0E; --scan: transparent;
+  --t-bg: #FAFAF7; --t-fg: #1F1F1F; --t-cursor: #D7263D; --t-selection: rgba(0, 0, 0, 0.14);
+  --t-black: #1F1F1F; --t-red: #C62828; --t-green: #2E7D32; --t-yellow: #9A6700;
+  --t-blue: #1E5BD6; --t-magenta: #8E44AD; --t-cyan: #00838F; --t-white: #6B6B6B;
+  --t-bright-black: #555555; --t-bright-red: #E53935; --t-bright-green: #388E3C; --t-bright-yellow: #B58900;
+  --t-bright-blue: #3D7BFD; --t-bright-magenta: #A55DCB; --t-bright-cyan: #0097A7; --t-bright-white: #2B2B2B;
+}
+:root[data-theme="brutal-light"] {
+  color-scheme: light;
+  --bg: #F4F1E8; --panel: #EBE7DB; --panel-2: #E2DDCD; --line: #111111;
+  --fg: #0B0B0B; --dim: #55524A; --faint: #9A968A;
+  --red: #FF2A2A; --green: #12A150; --amber: #E08A00; --scan: rgba(0, 0, 0, 0.025);
+  --t-bg: #F4F1E8; --t-fg: #0B0B0B; --t-cursor: #FF2A2A; --t-selection: rgba(255, 42, 42, 0.22);
+  --t-black: #0B0B0B; --t-red: #E0001B; --t-green: #0E8A3E; --t-yellow: #9C6B00;
+  --t-blue: #0047FF; --t-magenta: #B000C9; --t-cyan: #00838F; --t-white: #55524A;
+  --t-bright-black: #3A3833; --t-bright-red: #FF2A2A; --t-bright-green: #12A150; --t-bright-yellow: #C08400;
+  --t-bright-blue: #2F6BFF; --t-bright-magenta: #D11FE8; --t-bright-cyan: #0097A7; --t-bright-white: #0B0B0B;
+}
+:root[data-theme="midnight"] {
+  --bg: #0A0F1F; --panel: #0F1630; --panel-2: #141D3D; --line: #1F2B52;
+  --fg: #DCE5FF; --dim: #8A97C2; --faint: #47527A;
+  --red: #FF5470; --green: #3DDC97; --amber: #FFC857; --scan: rgba(120, 160, 255, 0.025);
+  --t-bg: #0A0F1F; --t-fg: #DCE5FF; --t-cursor: #7AA2FF; --t-selection: rgba(122, 162, 255, 0.28);
+  --t-black: #1B2240; --t-red: #FF5470; --t-green: #3DDC97; --t-yellow: #FFC857;
+  --t-blue: #7AA2FF; --t-magenta: #C792EA; --t-cyan: #5CE1E6; --t-white: #C5CEEB;
+  --t-bright-black: #4B5680; --t-bright-red: #FF7A90; --t-bright-green: #6BEBB2; --t-bright-yellow: #FFD98A;
+  --t-bright-blue: #A3C0FF; --t-bright-magenta: #DDB6F2; --t-bright-cyan: #8AF0F3; --t-bright-white: #FFFFFF;
 }
 
 /* ---------- base ---------- */
@@ -43,7 +90,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* CRT scanlines, very faint, never over the terminal text itself */
 .scan { position: relative; }
 .scan::after { content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(255, 255, 255, 0.018) 2px 3px); }
+  background: repeating-linear-gradient(0deg, transparent 0 2px, var(--scan) 2px 3px); }
 
 /* ---------- type ---------- */
 .display { font-family: var(--font-display); text-transform: uppercase; letter-spacing: -0.04em; line-height: 0.88; color: var(--fg); margin: 0; }
