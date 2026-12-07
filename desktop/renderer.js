@@ -250,57 +250,153 @@ function showLauncher(ws, asSplit) {
   h.append('Launch', el('br'), 'agent', el('em', null, '_'));
   left.append(h, el('p', 'sub', 'Pick a coding agent. It starts in the folder below, wired for live status and phone alerts.'));
 
-  const grid = el('div', 'agents');
-  ARKMAX_AGENTS.forEach((a, i) => {
-    const has = !a.bin || installed[a.bin];
-    const b = el('button', 'agent rise' + (has ? '' : ' missing'));
-    b.style.setProperty('--c', a.color);
-    b.style.setProperty('--i', i);
-    b.append(el('span', 'k', String(i + 1)), el('span', 'nm', a.name));
-    b.append(el('span', 'micro', a.vendor + ' · ' + (has ? 'ready' : 'not installed')));
-    if (!has) b.append(el('span', 'inst', '> ' + a.install));
-    b.onclick = () => launch(a, has);
-    grid.append(b);
-  });
-
-  const dir = el('div', 'dirrow');
-  const pathEl = el('span', 'path', ws.launchCwd);
-  const change = el('button', 'btn', 'Change');
-  change.prepend(UI.icon('folder'));
-  change.onclick = async () => {
-    const f = await window.pty.pickFolder(ws.launchCwd);
-    if (f) { ws.launchCwd = f; pathEl.textContent = f; }
-    L.focus();
-  };
-  dir.append(el('span', 'micro', 'dir'), pathEl, change);
-  const rec = el('div', 'recents');
-  for (const r of store.get('recentDirs', []).filter((r) => r !== ws.launchCwd).slice(0, 6)) {
-    const b = el('button', null, UI.shortPath(r, host.home));
-    b.title = r;
-    b.onclick = () => { ws.launchCwd = r; pathEl.textContent = r; L.focus(); };
-    rec.append(b);
-  }
   const right = el('div');
   right.style.display = 'grid';
   right.style.gap = '14px';
-  right.append(grid, dir, rec);
+  const dir = el('div', 'dirrow');
+  const pathEl = el('span', 'path', ws.launchCwd);
+  const setDir = (d) => { ws.launchCwd = d; pathEl.textContent = d; drawFolders(); L.focus(); };
+
+  // agents: the built-in ones, your own, and a tile to add one
+  const grid = el('div', 'agents');
+  function drawAgents() {
+    grid.replaceChildren();
+    ARKMAX_AGENTS.forEach((a, i) => {
+      const has = !a.bin || installed[a.bin];
+      const b = el('button', 'agent rise' + (has ? '' : ' missing') + (a.custom ? ' custom' : ''));
+      b.style.setProperty('--c', a.color);
+      b.style.setProperty('--i', i);
+      b.append(el('span', 'k', i < 9 ? String(i + 1) : '·'), el('span', 'nm', a.name));
+      b.append(el('span', 'micro', a.custom ? '> ' + a.cmd : a.vendor + ' · ' + (has ? 'ready' : 'not installed')));
+      if (!has) b.append(el('span', 'inst', '> ' + a.install));
+      if (a.custom) {
+        const ed = el('span', 'aedit');
+        ed.append(UI.icon('edit'));
+        ed.title = 'Edit ' + a.name;
+        ed.onclick = (e) => { e.stopPropagation(); agentForm(a); };
+        b.append(ed);
+      }
+      b.onclick = () => launch(a, has);
+      grid.append(b);
+    });
+    const add = el('button', 'agent add');
+    add.append(el('span', 'k', '+'), el('span', 'nm', 'Add agent'), el('span', 'micro', 'your own CLI · a name and the command that starts it'));
+    add.onclick = () => agentForm(null);
+    grid.append(add);
+  }
+
+  // add / edit one of your own agents in place of the grid
+  function agentForm(a) {
+    const f = el('form', 'aform');
+    const field = (label, input) => { const w = el('label', 'af'); w.append(el('span', 'micro', label), input); return w; };
+    const name = el('input'); name.value = a ? a.name : ''; name.placeholder = 'Llama'; name.required = true; name.maxLength = 24;
+    const cmd = el('input'); cmd.value = a ? a.cmd : ''; cmd.placeholder = 'ollama run llama3.2'; cmd.required = true;
+    cmd.spellcheck = false;
+    const fdir = el('input'); fdir.value = a ? a.cwd || '' : ''; fdir.placeholder = 'Optional: always start in this folder';
+    fdir.spellcheck = false;
+    const pick = el('button', 'btn', 'Browse');
+    pick.type = 'button';
+    pick.onclick = async () => { const d = await window.pty.pickFolder(fdir.value || ws.launchCwd); if (d) fdir.value = d; };
+    const drow = el('div', 'arow'); drow.append(fdir, pick);
+    let color = a ? a.color : GCOLORS[customAgents.length % GCOLORS.length];
+    const sw = el('div', 'aswatch');
+    for (const c of GCOLORS) {
+      const s = el('button', 'pc sw' + (c === color ? ' on' : ''));
+      s.type = 'button'; s.style.background = c;
+      s.onclick = () => { color = c; sw.querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === s)); };
+      sw.append(s);
+    }
+    const acts = el('div', 'aacts');
+    const save = el('button', 'btn solid', a ? 'Save' : 'Add agent'); save.type = 'submit';
+    const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
+    cancel.onclick = () => { f.replaceWith(grid); drawAgents(); L.focus(); };
+    acts.append(save, cancel);
+    if (a) {
+      const del = el('button', 'btn danger', 'Delete'); del.type = 'button';
+      del.onclick = () => { saveCustomAgents(customAgents.filter((x) => x.id !== a.id)); cancel.onclick(); };
+      acts.append(del);
+    }
+    f.append(el('div', 'micro bracket', a ? 'edit agent' : 'new agent'),
+      field('Name', name), field('Command to start it (typed into PowerShell)', cmd), field('Folder', drow), field('Color', sw), acts);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const entry = { id: a ? a.id : 'c-' + (name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent') + '-' + Date.now().toString(36).slice(-4),
+        name: name.value.trim(), cmd: cmd.value.trim(), cwd: fdir.value.trim(), color };
+      saveCustomAgents(a ? customAgents.map((x) => (x.id === a.id ? entry : x)) : [...customAgents, entry]);
+      cancel.onclick();
+    };
+    f.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cancel.onclick(); }; // typing here never launches
+    grid.replaceWith(f);
+    name.focus();
+  }
+
+  const change = el('button', 'btn', 'Change');
+  change.prepend(UI.icon('folder'));
+  change.onclick = async () => { const f = await window.pty.pickFolder(ws.launchCwd); if (f) setDir(f); else L.focus(); };
+  const pinBtn = el('button', 'btn');
+  pinBtn.onclick = () => { const p = pinnedDirs(); savePinned(p.includes(ws.launchCwd) ? p.filter((d) => d !== ws.launchCwd) : [...p, ws.launchCwd]); drawFolders(); L.focus(); };
+  dir.append(el('span', 'micro', 'dir'), pathEl, pinBtn, change);
+
+  // folders: pinned (drag to reorder), recent, most used
+  const folders = el('div', 'folders');
+  function drawFolders() {
+    const pinned = pinnedDirs();
+    pinBtn.textContent = pinned.includes(ws.launchCwd) ? '★ Pinned' : '☆ Pin';
+    folders.replaceChildren();
+    const chip = (d, extra) => {
+      const b = el('button', 'fchip' + (d === ws.launchCwd ? ' on' : '') + (extra ? ' ' + extra : ''), UI.shortPath(d, host.home));
+      b.title = d;
+      b.onclick = () => setDir(d);
+      return b;
+    };
+    const row = (label, list, make) => {
+      if (!list.length) return;
+      const r = el('div', 'frow');
+      r.append(el('span', 'micro', label), ...list.map(make));
+      folders.append(r);
+    };
+    row('pinned', pinned, (d) => {
+      const b = chip(d, 'pin');
+      b.title = d + '  (drag to reorder)';
+      makeDraggable(b, { dir: d }, drawFolders);
+      dropTarget(b, (x) => { // drop a pinned folder on another: it moves in front of it
+        if (!x.dir || x.dir === d) return;
+        const list = pinnedDirs().filter((p) => p !== x.dir);
+        list.splice(list.indexOf(d), 0, x.dir);
+        savePinned(list);
+      });
+      const x = el('span', 'fx', '×');
+      x.title = 'Unpin';
+      x.onclick = (e) => { e.stopPropagation(); savePinned(pinnedDirs().filter((p) => p !== d)); drawFolders(); };
+      b.append(x);
+      return b;
+    });
+    const recent = store.get('recentDirs', []).filter((d) => !pinned.includes(d)).slice(0, 6);
+    row('recent', recent, (d) => chip(d));
+    row('most used', mostUsedDirs().filter((d) => !pinned.includes(d) && !recent.includes(d)).slice(0, 6), (d) => chip(d));
+  }
+
+  right.append(grid, dir, folders);
+  drawAgents();
+  drawFolders();
   body.append(left, right);
 
   const foot = el('div', 'lf micro');
-  foot.append(el('span', null, '1-6 launch'), el('span', null, 'esc cancel'), el('span', null, 'ctrl+, settings'));
+  foot.append(el('span', null, '1-9 launch'), el('span', null, 'esc cancel'), el('span', null, 'ctrl+, settings'));
   L.append(head, body, foot);
 
   function launch(a, has) {
     L.remove();
     ws.launcher = null;
-    remember(ws.launchCwd);
-    if (!ws.panes.length) ws.project = ws.launchCwd; // the first agent's folder decides the project
-    if (has) addPane(ws, { agent: a.id, cwd: ws.launchCwd });
-    else addPane(ws, { agent: 'shell', cwd: ws.launchCwd, run: a.install, note: 'Installing ' + a.name });
+    const cwd = a.custom && a.cwd ? a.cwd : ws.launchCwd; // your agent's own folder, if you gave it one
+    remember(cwd);
+    if (!ws.panes.length) ws.project = cwd; // the first agent's folder decides the project
+    if (has) addPane(ws, { agent: a.id, cwd });
+    else addPane(ws, { agent: 'shell', cwd, run: a.install, note: 'Installing ' + a.name });
   }
   L.onkeydown = (e) => {
     const n = Number(e.key);
-    if (n >= 1 && n <= ARKMAX_AGENTS.length) {
+    if (n >= 1 && n <= Math.min(9, ARKMAX_AGENTS.length)) {
       const a = ARKMAX_AGENTS[n - 1];
       launch(a, !a.bin || installed[a.bin]);
     } else if (e.key === 'Escape') closeLauncher(ws);
@@ -320,8 +416,31 @@ function closeLauncher(ws) {
   renderTabs();
 }
 
+// ---------- your own agents (launcher tiles that type a command into a new pane) ----------
+let customAgents = store.get('customAgents', []); // [{id, name, cmd, cwd, color}]
+function syncCustomAgents() {
+  // keep Shell last: agentById falls back to the last entry
+  for (let i = ARKMAX_AGENTS.length - 1; i >= 0; i--) if (ARKMAX_AGENTS[i].custom) ARKMAX_AGENTS.splice(i, 1);
+  ARKMAX_AGENTS.splice(ARKMAX_AGENTS.length - 1, 0, ...customAgents.map((c) => ({
+    id: c.id, name: c.name, vendor: 'Custom', bin: null, color: c.color, install: null, cmd: c.cmd, cwd: c.cwd, custom: true })));
+}
+function saveCustomAgents(list) { customAgents = list; store.set('customAgents', list); syncCustomAgents(); renderTabs(); }
+syncCustomAgents();
+
+// ---------- folders: pinned (your order), recent, most used ----------
+const pinnedDirs = () => store.get('pinnedDirs', []);
+const savePinned = (list) => store.set('pinnedDirs', list);
+function mostUsedDirs() {
+  const use = { ...store.get('dirUse', {}) };
+  for (const w of workspaces) if (w.project && w.project !== 'No folder') use[w.project] = (use[w.project] || 0) + 1; // projects you have chats in
+  return Object.entries(use).sort((a, b) => b[1] - a[1]).map(([d]) => d).filter((d) => d && d !== host.home);
+}
+
 function remember(dir) {
   store.set('lastCwd', dir);
+  const use = store.get('dirUse', {});
+  use[dir] = (use[dir] || 0) + 3; // a launch counts more than an old chat
+  store.set('dirUse', use);
   store.set('recentDirs', [dir, ...store.get('recentDirs', []).filter((d) => d !== dir)].slice(0, 8));
 }
 
@@ -354,6 +473,7 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
   term.open(tb);
   fit.fit();
   if (restore) term.write(restore + '\r\n\x1b[0m\x1b[2m──── restored ' + new Date().toLocaleString() + ' ────\x1b[0m\r\n');
+  if (!run && a.custom) run = a.cmd; // your own agent: type its command (also when a saved workspace restores it)
   const r = await window.pty.create({ cols: term.cols, rows: term.rows, cwd, agent, run, resume, prompt });
   const pane = {
     ptyId: r.id, n: n || ws.nextN, id: host.hostName + ':' + pairingTag() + ':' + r.id, ws, term, fit, ser, el: box, ph, remote: null,
@@ -677,17 +797,42 @@ let showMode = store.get('showMode', 'all');
 
 // Drag a project onto another (reorder / join its group), onto a group header (move in), or onto "Projects" (ungroup).
 // Drag a group header onto another to reorder groups. Any drag switches sorting to Custom.
-let dragging = null; // {proj: key} | {pg: id}
-function makeDraggable(row, data) {
-  row.draggable = true;
-  row.addEventListener('dragstart', (e) => { dragging = data; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); row.classList.add('dragging'); });
-  row.addEventListener('dragend', () => { dragging = null; renderTabs(); });
+// Mouse-tracked drag (not HTML5 drag-and-drop, which the Tauri build turns off so files can be dropped on panes).
+// Press on a draggable row and move 6px: the row follows as a drag; release over a drop target to drop.
+let dragging = null; // {proj: key} | {pg: id} | {dir: path}
+const dropHandlers = new WeakMap(); // element -> onDrop(data)
+function makeDraggable(row, data, after) {
+  row.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button:not(.fchip), input, .aedit, .fx')) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    let over = null;
+    const move = (m) => {
+      if (!dragging && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+      if (!dragging) { dragging = data; row.classList.add('dragging'); document.body.classList.add('dragmode'); }
+      const t = document.elementFromPoint(m.clientX, m.clientY);
+      let hit = t;
+      while (hit && !dropHandlers.has(hit)) hit = hit.parentElement;
+      if (hit !== over) { over?.classList.remove('dropon'); over = hit; over?.classList.add('dropon'); }
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up, true);
+      if (!dragging) return;
+      const d = dragging;
+      dragging = null;
+      row.classList.remove('dragging');
+      document.body.classList.remove('dragmode');
+      over?.classList.remove('dropon');
+      // swallow the click that follows a drag, so dropping doesn't also open or collapse the row
+      window.addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+      if (over && over !== row) dropHandlers.get(over)(d);
+      (after || renderTabs)();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up, true);
+  });
 }
-function dropTarget(row, onDrop) {
-  row.addEventListener('dragover', (e) => { if (!dragging) return; e.preventDefault(); e.stopPropagation(); row.classList.add('dropon'); });
-  row.addEventListener('dragleave', () => row.classList.remove('dropon'));
-  row.addEventListener('drop', (e) => { if (!dragging) return; e.preventDefault(); e.stopPropagation(); const d = dragging; dragging = null; onDrop(d); renderTabs(); });
-}
+function dropTarget(row, onDrop) { dropHandlers.set(row, onDrop); }
 function moveProject(key, beforeKey, groupId) { // groupId: target group id, or null = ungrouped
   const flat = sections().flatMap((s) => s.projs.map((g) => g.key)).filter((k) => k !== key);
   const i = beforeKey ? flat.indexOf(beforeKey) : -1;
@@ -924,7 +1069,7 @@ function wsRows(ws, level) {
   const name = el('span', 'wname' + (ws.custom || ws.auto ? '' : ' unnamed'), wsTitle(ws));
   const tags = el('span', 'mini');
   for (const a of (ws.panes.length ? wsAgents(ws) : ws.dormant ? [agentById(ws.dormant.agent)] : [])) {
-    const t = el('span', 'mt', a.id === 'shell' ? 'sh' : a.id.slice(0, 2));
+    const t = el('span', 'mt', a.id === 'shell' ? 'sh' : (a.custom ? a.name : a.id).slice(0, 2));
     t.style.setProperty('--c', a.color);
     t.title = a.name;
     tags.append(t);
@@ -1326,8 +1471,9 @@ const API = {
 
   async 'new-pane'(caller, { agent, prompt, cwd, name }) {
     const ws = caller.ws;
-    const a = ARKMAX_AGENTS.find((x) => x.id === String(agent || 'shell').toLowerCase());
-    if (!a) throw new Error('unknown agent "' + agent + '"; use one of: ' + ARKMAX_AGENTS.map((x) => x.id).join(', '));
+    const want = String(agent || 'shell').toLowerCase();
+    const a = ARKMAX_AGENTS.find((x) => x.id === want) || ARKMAX_AGENTS.find((x) => x.custom && x.name.toLowerCase() === want); // your agents by name too
+    if (!a) throw new Error('unknown agent "' + agent + '"; use one of: ' + ARKMAX_AGENTS.map((x) => (x.custom ? x.name.toLowerCase() : x.id)).join(', '));
     if (a.bin && !installed[a.bin]) throw new Error(a.name + ' is not installed on this PC (' + a.install + ')');
     if (ws.panes.length >= MAX_PANES) throw new Error(`workspace is full (${MAX_PANES} agent panes); close one first`);
     if (!(await askAllow(ws, caller, 'open a ' + a.name + ' pane'))) throw new Error('denied by the user');

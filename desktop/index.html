@@ -241,9 +241,40 @@
   .agent.missing:hover { background: var(--panel); }
   .dirrow { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 14px 18px; border: 1px solid var(--line); }
   .dirrow .path { flex: 1; min-width: 0; font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .recents { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
-  .recents button { height: 24px; padding: 0 8px; border: 1px solid var(--line); background: transparent; color: var(--dim); font-size: 11px; }
-  .recents button:hover { border-color: var(--fg); color: var(--fg); }
+  /* your own agents */
+  .agent.custom .aedit { position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; display: none; place-items: center; border: 1px solid currentColor; }
+  .agent.custom:hover .aedit { display: grid; }
+  .agent .aedit svg { width: 12px; height: 12px; }
+  .agent.add { background: var(--bg); color: var(--dim); }
+  .agent.add .k { color: var(--dim); }
+  .agent.add::before { background: repeating-linear-gradient(180deg, var(--dim) 0 6px, transparent 6px 12px); }
+  .agent.add:hover { background: var(--panel); color: var(--fg); }
+  .agent.add:hover .micro, .agent.add:hover .k { color: var(--fg); }
+  .aform { display: grid; gap: 14px; padding: 20px 22px; border: 1px solid var(--line); align-self: start; }
+  .aform .af { display: grid; gap: 6px; }
+  .aform input { height: 36px; padding: 0 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-size: 13px; outline: none; }
+  .aform input:focus { border-color: var(--fg); }
+  .aform .arow { display: flex; gap: 8px; }
+  .aform .arow input { flex: 1; min-width: 0; }
+  .aform .aswatch { display: flex; gap: 6px; }
+  .aform .pc { width: 26px; height: 26px; border: 1px solid var(--line); cursor: pointer; }
+  .aform .pc.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--fg); }
+  .aform .aacts { display: flex; gap: 8px; }
+  .aform .aacts .danger { margin-left: auto; }
+  /* folders: pinned / recent / most used */
+  .folders { grid-column: 1 / -1; display: grid; gap: 8px; }
+  .frow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .frow > .micro { width: 74px; flex: none; }
+  .fchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--dim); font: inherit; font-size: 11.5px; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fchip:hover { border-color: var(--fg); color: var(--fg); }
+  .fchip.on { border-color: var(--fg); color: var(--fg); background: var(--panel); }
+  .fchip.pin { color: var(--fg); }
+  .fchip.pin::before { content: '★'; color: var(--amber); font-size: 10px; }
+  .fchip .fx { margin-left: 2px; color: var(--faint); }
+  .fchip .fx:hover { color: var(--red); }
+  .fchip.dragging { opacity: .4; }
+  .fchip.dropon { box-shadow: inset 3px 0 0 var(--fg); }
+  body.dragmode, body.dragmode * { cursor: grabbing !important; user-select: none; }
   .launch .lf { display: flex; gap: 18px; padding: 12px 28px; border-top: 1px solid var(--line); color: var(--dim); }
 
   /* ---------- settings ---------- */

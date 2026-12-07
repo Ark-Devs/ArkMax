@@ -179,13 +179,17 @@ fn main() {
         data_dir,
     });
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    if std::env::var("ARKMAX_DATA_DIR").is_err() {
+        // one ArkMax at a time; a second launch focuses the open window (test copies on their own data are exempt)
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(shared.clone())
         .setup(move |app| {
