@@ -10,6 +10,18 @@ const path = require('path');
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('com.arkmax.app'); // needed for Windows toast notifications
 
+// On some PCs Chromium's GPU process is denied access inside its sandbox and Electron quits ("GPU process isn't
+// usable"). When that happens, restart once with the GPU sandbox off and keep it off on this PC. The page itself
+// stays sandboxed; only the graphics process loses its extra isolation.
+const GPU_FLAG = path.join(app.getPath('userData'), 'gpu-sandbox-off');
+if (fs.existsSync(GPU_FLAG)) app.commandLine.appendSwitch('disable-gpu-sandbox');
+app.on('child-process-gone', (_e, d) => {
+  if (d.type !== 'GPU' || fs.existsSync(GPU_FLAG) || d.reason === 'clean-exit' || d.reason === 'killed') return;
+  try { fs.writeFileSync(GPU_FLAG, `GPU process ${d.reason} (exit ${d.exitCode}) on ${new Date().toISOString()}\n`); } catch { return; }
+  app.relaunch();
+  app.exit(0);
+});
+
 const ptys = new Map();
 let nextId = 1;
 let win;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.4-beta (2026-12-07)
+
+- Fixed: ArkMax closing at launch with "GPU process isn't usable" on PCs where Chromium's GPU sandbox is denied
+  access. When the graphics process crashes, ArkMax restarts once with the GPU sandbox off and keeps it off on that
+  PC (a `gpu-sandbox-off` note in its app data folder records why). The page itself stays sandboxed.
+- New **MSI** installer alongside the Setup `.exe` and the portable `.exe`. Both installers add ArkMax to Windows'
+  Apps list with an uninstaller.
+
 ## 0.8.3-beta (2026-12-03) · Remote 0.6.1
 
 Security: replay protection for the phone remote.
