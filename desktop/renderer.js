@@ -1773,14 +1773,54 @@ function pagePlugins(body) {
 // Share your Claude skills with Codex, Copilot and Gemini (Tauri build only: links are made by the Rust side).
 let shareState = null;
 let shareBusy = '';
+let lastImport = null; // {added, skipped, plugins} from the last import, to show plugin reinstall commands
 function shareSkillsPanel(body) {
   if (!window.pty.skillsShareStatus) return;
   const plugins = store.get('shareSkillPlugins', false);
   const box = el('div', 'share');
   const head = el('div', 'shh');
-  head.append(el('b', null, 'Share with other agents'),
+  const io = el('span', 'abtns shio');
+  const exp = el('button', 'btn', 'Export all skills');
+  exp.title = 'Every skill on this PC (Claude, Codex, Copilot, Gemini) plus your plugin list, in one .zip for a new device';
+  exp.onclick = async () => {
+    try { const r = await window.pty.skillsExport(); if (r) toast('Exported ' + r.skills + ' skills and ' + r.plugins + ' plugins to ' + r.file); }
+    catch (e) { toast('Export failed: ' + e); }
+  };
+  const imp = el('button', 'btn solid', 'Import skills');
+  imp.title = 'Unpack an ArkMax skills .zip into your Claude skills, then share them with every agent';
+  imp.onclick = async () => {
+    try {
+      const r = await window.pty.skillsImport();
+      if (!r) return;
+      for (const t of (shareState ? shareState.targets : [{ id: 'agents' }, { id: 'gemini' }])) await window.pty.skillsShare(t.id, true, store.get('shareSkillPlugins', false));
+      lastImport = r;
+      toast('Imported ' + r.added.length + ' skills' + (r.skipped.length ? ' (' + r.skipped.length + ' already here, kept yours)' : '') + ' and shared them with every agent');
+    } catch (e) { toast('Import failed: ' + e); }
+    shareState = null;
+    inv = await window.pty.inventory(); // the imported skills now show in the list below
+    renderSettings();
+  };
+  io.append(exp, imp);
+  const htxt = el('div', 'sht');
+  htxt.append(el('b', null, 'Share with other agents'),
     el('span', 'micro', 'links your Claude skills into each agent’s skills folder · edits stay in one place · never overwrites a skill an agent already has'));
+  head.append(htxt, io);
   box.append(head);
+  if (lastImport && lastImport.plugins.length) { // plugins can't travel in a zip: show how to reinstall them
+    const pl = el('div', 'shplug');
+    pl.append(el('span', 'micro', 'Plugins from your other device · run these in Claude Code to reinstall them'));
+    const cmds = [];
+    for (const p of lastImport.plugins) {
+      const src = p.source && (p.source.repo || p.source.url || p.source.path);
+      if (src && !cmds.includes('/plugin marketplace add ' + src)) cmds.push('/plugin marketplace add ' + src);
+    }
+    for (const p of lastImport.plugins) cmds.push('/plugin install ' + p.key);
+    const pre = el('pre', null, cmds.join('\n'));
+    const copy = el('button', 'btn', 'Copy');
+    copy.onclick = () => { window.pty.clipWrite(cmds.join('\n')); copy.textContent = 'Copied'; };
+    pl.append(pre, copy);
+    box.append(pl);
+  }
   if (!shareState) {
     box.append(el('div', 'micro', 'checking…'));
     window.pty.skillsShareStatus(plugins).then((st) => { shareState = st; if (settingsTab === 'skills') renderSettings(); });
@@ -1790,7 +1830,7 @@ function shareSkillsPanel(body) {
   const inc = el('label', 'shinc');
   const cb = el('input'); cb.type = 'checkbox'; cb.checked = plugins;
   cb.onchange = () => { store.set('shareSkillPlugins', cb.checked); shareState = null; renderSettings(); };
-  inc.append(cb, ' Include skills from your enabled Claude plugins  (' + shareState.sources + ' skills to share)');
+  inc.append(cb, ' Also share the skills inside your enabled Claude plugins  ·  ' + shareState.sources + ' skills to share now');
   box.append(inc);
   for (const t of shareState.targets) {
     const r = el('div', 'shrow');

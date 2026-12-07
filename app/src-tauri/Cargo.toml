@@ -23,6 +23,7 @@ png = "0.17"
 clipboard-win = "5"
 rusty-leveldb = "4"
 hostname = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 opt-level = "s"

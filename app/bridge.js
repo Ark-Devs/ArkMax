@@ -50,6 +50,8 @@
     inventory: () => invoke('inventory'),
     skillsShareStatus: (plugins) => invoke('skills_share_status', { plugins: !!plugins }),
     skillsShare: (target, on, plugins) => invoke('skills_share', { target, on, plugins: !!plugins }),
+    skillsExport: () => invoke('skills_export'),
+    skillsImport: () => invoke('skills_import'),
     flash: () => { invoke('win_flash'); },
   };
 

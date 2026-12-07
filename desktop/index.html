@@ -256,7 +256,10 @@
   .aform.inset { margin: 0 40px 24px; max-width: 720px; }
   /* Settings > Skills: share with other agents */
   .share { margin: 0 40px 28px; border: 1px solid var(--line); }
-  .share .shh { display: grid; gap: 4px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .share .shh { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .share .shplug { display: grid; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .share .shplug pre { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); font: 12px/1.6 var(--font-mono); white-space: pre-wrap; max-height: 220px; overflow: auto; }
+  .share .shplug .btn { justify-self: start; }
   .share .shh b { font: 800 14px var(--font-mono); text-transform: uppercase; letter-spacing: .03em; }
   .share .shh .micro { text-transform: none; letter-spacing: 0; }
   .share .shinc { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line); color: var(--dim); cursor: pointer; }
