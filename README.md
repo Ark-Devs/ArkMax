@@ -29,7 +29,7 @@ open-source macOS terminal for AI agents. It carries over cmux's core ideas: ver
 rings, split panes, a mobile companion, and agent-aware notifications.
 
 cmux is a native Swift app built on libghostty for macOS, so ArkMax is a **from-scratch reimplementation** for Windows
-(Electron, xterm.js, node-pty with the modern ConPTY). It contains no cmux source code. All credit for the original
+(Rust with Tauri 2 on Windows' Edge WebView2, xterm.js, and the modern ConPTY). It contains no cmux source code. All credit for the original
 concept goes to the cmux authors; go use cmux on a Mac.
 
 ## Features
@@ -84,33 +84,31 @@ arkmax help                                    the manual agents read
 
 Grab the latest release from [Releases](https://github.com/Ark-Devs/ArkMax/releases):
 
-- `ArkMax Setup <version>.exe`: Windows installer (per user, no admin needed)
-- `ArkMax <version>.exe`: portable, no install
-- `arkmax-remote-<version>.apk`: Android app (sideload)
+- `ArkMax_<version>_x64-setup.exe`: Windows installer (per user, no admin needed), with uninstaller
+- `ArkMax_<version>_x64_en-US.msi`: MSI installer, with uninstaller
+- `ArkMax-Remote-<version>.apk`: Android app (sideload)
+
+ArkMax uses Windows' built-in Edge WebView2. Windows 10 and 11 normally have it; the installers add it if missing.
 
 Then open ArkMax, go to **Settings → Pairing**, and scan the QR code with ArkMax Remote.
 
 ## Build from source
 
-Requirements: Node 20+, and for Android a JDK 17 plus the Android SDK (platform 36).
+Requirements: Rust (stable, MSVC toolchain), Node 20+ (for the web libraries and the Tauri CLI), and for Android a
+JDK 17 plus the Android SDK (platform 36).
 
 ```powershell
 git clone https://github.com/Ark-Devs/ArkMax.git
 cd ArkMax
-node sync.js                                   # copies shared/ + fonts + web libs into both apps (after npm install)
-cd desktop
-npm install
-node node_modules/electron/install.js
-npm start                                      # run in dev
+cd desktop; npm install; cd ..                 # web libraries (xterm.js, supabase-js, fonts) and the bundled ConPTY
+cargo build --release --manifest-path app/cli/Cargo.toml   # the `arkmax` CLI
+cd app; npm install
+node build-ui.js                               # builds app/ui from desktop/ + shared/ and gathers build inputs
+npx tauri dev                                  # run in dev
+npx tauri build                                # Setup .exe + .msi in src-tauri/target/release/bundle
 ```
 
-Build the Windows installer from a short output path. node-pty's bundled ConPTY sits deep in `node_modules`, and past
-Windows' 260-character path limit it silently drops out of the package:
-
-```powershell
-node ../sync.js
-npx electron-builder --win nsis portable --config.directories.output=$env:TEMP\arkmaxdist
-```
+Tests: `cargo test` in `app/src-tauri` and `app/cli`, and `node tests/rc-replay.test.js`.
 
 Android:
 
@@ -131,9 +129,14 @@ public access** on.
 
 ```
 shared/     theme.css (all styling), agents.js (agents + colors), rc.js (encrypted relay), ui.js, config.js, logo.svg
-desktop/    Electron app: main.js (shells, agent hooks, inventory, saved state), renderer.js (UI), index.html
+desktop/    the UI: index.html, renderer.js (plus the 0.x Electron main.js / preload.js, kept for reference)
+app/        the Windows app (Tauri 2, Rust)
+  src-tauri/src/  main.rs (window, state, commands), pty.rs (ConPTY panes), agents.rs (agent launch), server.rs
+                  (hooks + /v1 API), history.rs (import, usage, plugins/skills), clip.rs (clipboard)
+  cli/            the `arkmax` command (Rust)
+  bridge.js       window.pty for the UI, backed by the Rust commands; window chrome
 android/    Java WebView app; UI in app/src/main/assets/index.html, LiveService.java = live notification
-sync.js     copies shared/ + fonts + libs into both apps
+sync.js     copies shared/ + fonts + libs into the UI and the Android app
 ```
 
 ## Customize
@@ -176,5 +179,6 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 ArkMax is free and open source under the **GNU General Public License v3.0**. See [LICENSE](LICENSE). It uses the same
 license family as cmux, which inspired it.
 
-Bundled third-party pieces keep their own licenses: xterm.js (MIT), node-pty (MIT), Electron (MIT), supabase-js (MIT),
-jsQR (Apache-2.0), qrcode-generator (MIT), JetBrains Mono (OFL-1.1), Archivo Black (OFL-1.1).
+Bundled third-party pieces keep their own licenses: Tauri (MIT/Apache-2.0), portable-pty (MIT), Windows Terminal's
+ConPTY (MIT), xterm.js (MIT), supabase-js (MIT), jsQR (Apache-2.0), qrcode-generator (MIT), JetBrains Mono (OFL-1.1),
+Archivo Black (OFL-1.1).

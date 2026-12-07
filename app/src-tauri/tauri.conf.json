@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ArkMax",
+  "version": "1.0.0",
+  "identifier": "com.arkmax.app",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "ArkMax",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 720,
+        "minHeight": 460,
+        "decorations": false,
+        "backgroundColor": "#0B0B0B",
+        "dragDropEnabled": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "Ark-Devs",
+    "homepage": "https://github.com/Ark-Devs/ArkMax",
+    "category": "DeveloperTool",
+    "shortDescription": "A terminal for AI coding agents",
+    "longDescription": "Run Claude Code, Codex, Gemini and more side by side on Windows, with live status and a QR-paired phone remote.",
+    "copyright": "GPL-3.0-or-later",
+    "resources": {
+      "resources/conpty.dll": "conpty.dll",
+      "resources/OpenConsole.exe": "OpenConsole.exe",
+      "resources/arkmax-agent.md": "arkmax-agent.md",
+      "bin/arkmax.exe": "cli/arkmax.exe"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}

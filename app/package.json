@@ -1,0 +1,1 @@
+{ "name": "arkmax-tauri", "private": true, "scripts": { "ui": "node build-ui.js", "build": "node build-ui.js && tauri build" }, "devDependencies": { "@tauri-apps/cli": "2.13.0" } }

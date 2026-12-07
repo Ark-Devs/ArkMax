@@ -23,3 +23,12 @@ Thumbs.db
 .DS_Store
 .vscode/
 *.log
+
+# Tauri build
+app/ui/
+app/node_modules/
+app/src-tauri/gen/
+app/src-tauri/target/
+app/cli/target/
+app/src-tauri/resources/
+app/src-tauri/bin/

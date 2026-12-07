@@ -1069,6 +1069,12 @@ window.addEventListener('drop', (e) => {
   const files = [...(e.dataTransfer.files || [])].map((f) => window.pty.filePath(f)).filter(Boolean);
   if (p && files.length) { p.term.paste(quotePaths(files)); focusPane(p); p.term.focus(); }
 });
+// The Tauri build hands over dropped files as paths plus the drop point instead of DOM drop events.
+if (window.pty.onDrop) window.pty.onDrop((paths, x, y) => {
+  const box = document.elementFromPoint(x, y)?.closest('.pane');
+  const p = box && [...panes.values()].find((q) => q.el === box);
+  if (p) { p.term.paste(quotePaths(paths)); focusPane(p); p.term.focus(); }
+});
 function copySel(p) {
   const s = p.term.getSelection();
   if (s) { window.pty.clipWrite(s); p.term.clearSelection(); }

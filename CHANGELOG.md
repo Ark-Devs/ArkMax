@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0 (2026-12-07) · first stable release
+
+ArkMax is now a Rust app (Tauri 2) with the same UI.
+
+- **Much lighter:** the app is a native Rust program on Windows' built-in Edge WebView2 instead of a bundled copy of
+  Chromium (Electron). Sizes and memory are listed in the release notes.
+- **Opens on PCs where 0.8 crashed:** the graphics process is Edge's, so the "GPU process isn't usable" crash is gone.
+- **Rewritten in Rust, same behaviour:** terminals (bundled ConPTY, so typing stays correct on Windows 10), Claude
+  Code and Codex launch and resume, status hooks, the `/v1` agent API with per-pane tokens, Host/Origin checks and
+  limits, history import with Claude app titles, usage scan, plugins/skills inventory, clipboard (text, images,
+  copied files) and dropping files on panes.
+- **`arkmax` CLI is a 190 KB native program** (was a Node script on Electron's runtime).
+- **Your data carries over:** saved workspaces stay in `%APPDATA%\ArkMax`. Project groups, names, pins, sort and the
+  imported-chat list are copied from 0.8's storage on first launch.
+- Installers: Setup `.exe` and `.msi`, both with uninstallers. WebView2 is installed automatically if a PC lacks it.
+- The Android app is unchanged (ArkMax Remote 0.6.1).
+
 ## 0.8.4-beta (2026-12-07)
 
 - Fixed: ArkMax closing at launch with "GPU process isn't usable" on PCs where Chromium's GPU sandbox is denied
