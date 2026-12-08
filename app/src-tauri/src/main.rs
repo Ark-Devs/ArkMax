@@ -3,11 +3,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
+mod chat;
 mod clip;
 mod history;
 mod pty;
 mod server;
 mod skills;
+mod update;
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -156,6 +158,7 @@ fn decode_local_storage(k: &[u8], v: &[u8]) -> Option<(String, String)> {
 #[tauri::command]
 fn app_exit(app: tauri::AppHandle, s: State<'_, Arc<Shared>>) {
     pty::kill_all(&s);
+    chat::stop_all();
     app.exit(0);
 }
 
@@ -205,7 +208,7 @@ fn main() {
                 let app = w.app_handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(4));
-                    if let Some(s) = app.try_state::<Arc<Shared>>() { pty::kill_all(&s); }
+                    if let Some(s) = app.try_state::<Arc<Shared>>() { pty::kill_all(&s); } chat::stop_all();
                     app.exit(0);
                 });
             }
@@ -216,6 +219,9 @@ fn main() {
             history::history_list, history::history_title, history::usage_scan, history::inventory,
             clip::clip_read, clip::clip_write,
             skills::skills_share_status, skills::skills_share, skills::skills_export, skills::skills_import,
+            chat::chat_open, chat::chat_start_claude, chat::chat_write, chat::chat_codex_turn, chat::chat_stop, chat::chat_close,
+            chat::fs_list, chat::fs_read, chat::chat_history, chat::pick_files, chat::open_url,
+            update::update_check, update::update_download, update::update_install,
             host_info, agents_detect, git_branch, dialog_folder, win_fullscreen, win_flash,
             state_load, state_save, legacy_local_storage, app_exit,
         ])

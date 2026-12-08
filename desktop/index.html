@@ -143,7 +143,14 @@
   .tab .x.armed { background: var(--red); border-color: var(--red); color: #0B0B0B; }
   .tab input { width: 100%; height: 20px; border: 1px solid var(--fg); background: var(--bg); color: var(--fg); font: 800 13px var(--font-mono); padding: 0 4px; outline: none; }
 
-  #foot { border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto auto; }
+  /* update available: banner above the sidebar footer */
+#upd { border-top: 2px solid var(--amber); background: var(--panel); padding: 12px 16px; display: grid; gap: 8px; }
+#upd .uh { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .04em; }
+#upd .uh::before { content: ""; width: 8px; height: 8px; background: var(--amber); flex: none; }
+#upd .us { color: var(--dim); font-size: 11px; line-height: 1.4; }
+#upd .ub { display: flex; gap: 6px; flex-wrap: wrap; }
+#upd .btn { height: 28px; padding: 0 10px; font-size: 10px; }
+#foot { border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto auto; }
   #themeBtn { width: 46px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--dim); display: grid; place-items: center; }
   #themeBtn:hover { background: var(--fg); color: var(--bg); }
   .pop .tsw { display: inline-flex; width: 34px; height: 16px; border: 1px solid var(--line); }
@@ -254,6 +261,90 @@
   .agrow.dropon { box-shadow: inset 0 3px 0 var(--fg); }
   .agrow .abtns { display: flex; gap: 8px; }
   .aform.inset { margin: 0 40px 24px; max-width: 720px; }
+  /* ---------- chat view (chat.js) ---------- */
+  .pane.chatmode .tb { display: none; }
+  .chat { flex: 1; min-height: 0; display: grid; grid-template-rows: auto 1fr auto; position: relative; background: var(--bg); }
+  .chat .cbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  .chat .cbar select { height: 26px; padding: 0 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-size: 11px; }
+  .chat .csess { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  .chat .cbtn { height: 26px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--dim); font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .chat .cbtn:hover, .chat .cbtn.on { color: var(--fg); border-color: var(--fg); }
+  .chat .cbody { min-height: 0; display: grid; grid-template-columns: 1fr; }
+  .chat.files .cbody { grid-template-columns: 1fr 260px; }
+  .chat .ct { min-height: 0; overflow: auto; padding: 18px 22px 10px; display: flex; flex-direction: column; gap: 12px; }
+  .chat .cf { display: none; min-height: 0; overflow: auto; border-left: 1px solid var(--line); padding: 6px 0; font-size: 12px; }
+  .chat.files .cf { display: block; }
+  .chat .cfh { padding: 6px 12px 8px; text-transform: none; letter-spacing: 0; }
+  .chat .cfr { padding: 3px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+  .chat .cfr:hover { background: var(--panel); }
+  .chat .cfr.dir::before { content: '▸ '; color: var(--dim); }
+  .chat .cfr.dir.open::before { content: '▾ '; }
+  .chat .cfr:not(.dir) { color: var(--dim); }
+  .chat .cempty { margin: auto; text-align: center; display: grid; gap: 10px; opacity: .7; }
+  .chat .cempty .display { font-size: 48px; }
+  .chat .cmsg { max-width: 920px; line-height: 1.6; font-size: 13px; }
+  .chat .cmsg.user { align-self: flex-end; max-width: 75%; padding: 10px 14px; background: var(--panel-2); border: 1px solid var(--line); border-right: 3px solid var(--c); white-space: pre-wrap; }
+  .chat .cmsg.earlier { opacity: .72; }
+  .chat .cmsg.md p { margin: 0 0 10px; }
+  .chat .cmsg.md p:last-child { margin-bottom: 0; }
+  .chat .cmsg.md h1, .chat .cmsg.md h2, .chat .cmsg.md h3 { font: 800 14px var(--font-mono); text-transform: uppercase; letter-spacing: .03em; margin: 16px 0 8px; }
+  .chat .cmsg.md ul, .chat .cmsg.md ol { margin: 0 0 10px; padding-left: 22px; }
+  .chat .cmsg.md code { padding: 1px 5px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
+  .chat .cmsg.md pre { position: relative; margin: 8px 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--c); overflow: auto; }
+  .chat .cmsg.md pre code { padding: 0; border: 0; background: none; }
+  .chat .cmsg.md table { border-collapse: collapse; margin: 8px 0; }
+  .chat .cmsg.md th, .chat .cmsg.md td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+  .chat .cmsg.md a { color: var(--c); }
+  .chat .cmsg.md blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--dim); }
+  .chat .ccopy { position: absolute; top: 6px; right: 6px; padding: 2px 8px; border: 1px solid var(--line); background: var(--bg); color: var(--dim); font: inherit; font-size: 10px; text-transform: uppercase; opacity: 0; }
+  .chat pre:hover .ccopy { opacity: 1; }
+  .chat .cthink, .chat .ctool { max-width: 920px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; }
+  .chat .cthink summary, .chat .ctool summary { display: flex; align-items: center; gap: 10px; padding: 7px 12px; cursor: pointer; list-style: none; color: var(--dim); }
+  .chat .cthink summary::-webkit-details-marker, .chat .ctool summary::-webkit-details-marker { display: none; }
+  .chat .cthink summary::before { content: '◇'; color: var(--c); }
+  .chat .cthinkb { padding: 4px 14px 12px; color: var(--dim); white-space: pre-wrap; font-style: italic; }
+  .chat .ctool .ck { font-weight: 800; color: var(--fg); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; min-width: 44px; }
+  .chat .ctool .cv { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+  .chat .ctool .cst { width: 8px; height: 8px; background: var(--faint); flex: none; }
+  .chat .ctool .cst.run { background: var(--amber); animation: cblink 1s steps(2) infinite; }
+  .chat .ctool .cst.ok { background: var(--green); }
+  .chat .ctool .cst.err { background: var(--red); }
+  @keyframes cblink { 50% { opacity: .2; } }
+  .chat .ctool .cout { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); max-height: 320px; overflow: auto; white-space: pre-wrap; color: var(--dim); font-size: 11.5px; }
+  .chat .ctool .cout:empty { display: none; }
+  .chat .cperm { max-width: 640px; padding: 14px 16px; border: 2px solid var(--amber); background: var(--panel); display: grid; gap: 8px; }
+  .chat .cperm .cpw { font-weight: 800; word-break: break-all; }
+  .chat .cperm.answered { border-width: 1px; border-color: var(--line); padding: 8px 14px; }
+  .chat .cnote { align-self: center; color: var(--dim); font-size: 11px; }
+  .chat .cnote.err { align-self: stretch; color: var(--red); border: 1px solid var(--red); padding: 8px 12px; white-space: pre-wrap; }
+  .chat .cmeta { color: var(--faint); text-transform: none; letter-spacing: 0; }
+  .chat .cdiv { align-self: center; color: var(--faint); }
+  .chat .cc { border-top: 1px solid var(--line); padding: 10px 14px 12px; display: grid; gap: 8px; }
+  .chat .catts { display: none; flex-wrap: wrap; gap: 6px; }
+  .chat .catts.on { display: flex; }
+  .chat .cfiles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chat .cchip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 4px; border: 1px solid var(--line); background: var(--panel); font-size: 11.5px; cursor: pointer; max-width: 240px; }
+  .chat .cchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat .cchip img { width: 24px; height: 24px; object-fit: cover; }
+  .chat .cchip .cx { border: 0; background: none; color: var(--faint); font-size: 14px; padding: 0 2px; }
+  .chat .cchip .cx:hover { color: var(--red); }
+  .chat .cmsg.user .cchip img { width: 56px; height: 56px; }
+  .chat .cmsg.user .cchip { height: 64px; }
+  .chat .crow2 { display: flex; align-items: flex-end; gap: 8px; }
+  .chat .cplus { width: 36px; height: 36px; flex: none; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-size: 20px; line-height: 1; }
+  .chat .cplus:hover { border-color: var(--fg); }
+  .chat textarea { flex: 1; min-height: 36px; max-height: 220px; padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-size: 13px; line-height: 1.5; resize: none; outline: none; }
+  .chat textarea:focus { border-color: var(--c); }
+  .chat .csend { height: 36px; padding: 0 16px; flex: none; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); font: inherit; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  .chat .csend.stop { background: var(--red); border-color: var(--red); color: #0B0B0B; }
+  .chat .cprev { position: absolute; inset: 40px 20px 20px; z-index: 6; display: grid; grid-template-rows: auto 1fr; background: var(--bg); border: 1px solid var(--fg); box-shadow: 8px 8px 0 rgba(0,0,0,.4); }
+  .chat .cph { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .chat .cph .micro { flex: 1; text-transform: none; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat .cpb { min-height: 0; overflow: auto; padding: 14px; }
+  .chat .cpb pre { margin: 0; font-size: 12px; white-space: pre; }
+  .chat .cpb img { max-width: 100%; }
+  .pane .ph .pb.vsw { width: auto; padding: 0 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+
   /* Settings > Skills: share with other agents */
   .share { margin: 0 40px 28px; border: 1px solid var(--line); }
   .share .shh { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
@@ -387,6 +478,7 @@
       <span id="wsCount" hidden></span>
     </div>
     <nav id="tabs"></nav>
+    <div id="upd" hidden></div>
     <div id="foot">
       <button id="remote" title="Pair your phone"></button>
       <button id="themeBtn" title="Theme"></button>
@@ -425,6 +517,9 @@
 <script src="shared/agents.js"></script>
 <script src="shared/ui.js"></script>
 <script src="shared/rc.js"></script>
+<script src="node_modules/marked/marked.min.js"></script>
+<script src="node_modules/dompurify/dist/purify.min.js"></script>
+<script src="chat.js"></script>
 <script src="renderer.js"></script>
 </body>
 </html>

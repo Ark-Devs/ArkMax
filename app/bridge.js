@@ -51,6 +51,24 @@
     skillsShareStatus: (plugins) => invoke('skills_share_status', { plugins: !!plugins }),
     skillsShare: (target, on, plugins) => invoke('skills_share', { target, on, plugins: !!plugins }),
     skillsExport: () => invoke('skills_export'),
+    // chat view
+    chatOpen: (cwd) => invoke('chat_open', { cwd: cwd || null }),
+    chatStartClaude: (id, cwd, resume, model, mode) => invoke('chat_start_claude', { id, cwd, resume: resume || null, model: model || null, mode: mode || null }),
+    chatWrite: (id, line) => invoke('chat_write', { id, line }),
+    chatCodexTurn: (id, cwd, thread, prompt, images, sandbox) => invoke('chat_codex_turn', { id, cwd, thread: thread || null, prompt, images: images || [], sandbox }),
+    chatStop: (id) => invoke('chat_stop', { id }),
+    chatClose: (id) => invoke('chat_close', { id }),
+    chatHistory: (agent, id) => invoke('chat_history', { agent, id, limit: 300 }),
+    onChatLine: (fn) => on('chat:line', ([id, line]) => fn(id, line)),
+    onChatExit: (fn) => on('chat:exit', ([id, code]) => fn(id, code)),
+    onChatErr: (fn) => on('chat:err', ([id, text]) => fn(id, text)),
+    fsList: (dir) => invoke('fs_list', { dir }),
+    fsRead: (path) => invoke('fs_read', { path }),
+    pickFiles: (start) => invoke('pick_files', { start: start || null }),
+    openUrl: (url) => invoke('open_url', { url }),
+    updateCheck: () => invoke('update_check'),
+    updateDownload: (url) => invoke('update_download', { url }),
+    updateInstall: (path) => invoke('update_install', { path }),
     skillsImport: () => invoke('skills_import'),
     flash: () => { invoke('win_flash'); },
   };
@@ -64,11 +82,13 @@
   });
 
   // Closing: the UI saves its workspaces on 'beforeunload', then the app exits.
-  listen('app:closing', async () => {
+  const quit = async () => {
     window.dispatchEvent(new Event('beforeunload'));
     try { await lastSave; } catch { /* keep the previous save */ }
     invoke('app_exit');
-  });
+  };
+  window.pty.quit = quit;
+  listen('app:closing', quit);
 
 
   // Window chrome: Electron drew min / max / close over the top bar; here the page does.

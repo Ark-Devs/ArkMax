@@ -19,6 +19,7 @@ const copyDir = (from, to) => {
 fs.rmSync(ui, { recursive: true, force: true });
 copyDir(path.join(desktop, 'shared'), path.join(ui, 'shared'));
 copy(path.join(desktop, 'renderer.js'), path.join(ui, 'renderer.js'));
+copy(path.join(desktop, 'chat.js'), path.join(ui, 'chat.js'));
 copy(path.join(__dirname, 'bridge.js'), path.join(ui, 'bridge.js'));
 
 // the web libraries the page loads, moved from node_modules/... to lib/... (Tauri won't package a node_modules folder)

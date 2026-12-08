@@ -29,6 +29,11 @@ fn claude_settings(s: &Shared, id: u32) -> PathBuf {
     file
 }
 
+/// For the chat view: the same hooks file a terminal Claude pane gets.
+pub fn claude_settings_path(s: &Shared, id: u32) -> PathBuf { claude_settings(s, id) }
+/// For the chat view: Codex's developer note (not valid TOML, so Codex takes it as a literal string).
+pub fn codex_note_toml() -> &'static str { CODEX_NOTE }
+
 fn session_id(resume: Option<&Value>) -> Option<&str> {
     resume.and_then(|v| v.as_str()).filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
 }

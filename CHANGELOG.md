@@ -1,8 +1,31 @@
 # Changelog
 
-## 1.0.0 (2026-12-07) · first stable release
+## 1.0.0 (2026-12-08) · first stable release
 
-ArkMax is now a Rust app (Tauri 2) with the same UI.
+ArkMax is now a Rust app (Tauri 2) with the same UI, plus a chat view for Claude Code and Codex.
+
+### New
+
+- **Chat view:** any Claude Code or Codex pane can switch between **Terminal** and **Chat** from its header, staying
+  in the same session. Chat shows answers as formatted text (headings, lists, code with copy buttons), collapsible
+  thinking, a card per tool call (commands, edits, reads, searches) with its result, and Allow/Deny cards when the
+  agent asks for permission. Pick the model and permission mode at the top of the pane.
+- **Attach files in chat:** the **+** button, paste or drag and drop. Images and PDFs go to the agent as images and
+  documents with thumbnails in the message; other files are passed by path.
+- **Files panel:** browse the project folder from a chat pane, preview text, images and PDFs, and attach from the
+  preview.
+- **Default view:** the launcher's **View: Terminal / Chat** button sets which view new Claude and Codex panes open in.
+- **Update notices:** ArkMax checks GitHub for a new stable release on launch and every six hours. A banner offers
+  **Download**, then **Restart to install**: the installer runs silently and ArkMax reopens with your workspaces.
+- **Themes:** Brutal, Minimal dark, Light, Brutal light and Midnight blue, from the footer. Terminal colours follow
+  the theme.
+- **Your own agents:** add an agent with a name and start command (for example a local Llama) in the launcher or
+  Settings > Agents. Reorder, edit and remove agents in both places.
+- **Launcher folders:** pinned, recent and most-used folders.
+- **Share skills across agents:** link the skills you installed for Claude Code into Codex and the other agents, and
+  **Export** all of them to one zip to **Import** on a new PC.
+
+### Rewritten in Rust
 
 - **Much lighter:** the app is a native Rust program on Windows' built-in Edge WebView2 instead of a bundled copy of
   Chromium (Electron). Sizes and memory are listed in the release notes.

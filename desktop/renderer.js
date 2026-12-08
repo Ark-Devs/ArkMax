@@ -38,6 +38,10 @@ function applyTheme(id) {
 }
 applyTheme(store.get('theme', 'brutal'));
 
+// A chat pane (chat.js) takes typed input and focus in its message box; a terminal pane gets them directly.
+const ptyWrite = (id, d) => { const p = panes.get(id); if (p && p.chat) p.chat.input(d); else window.pty.write(id, d); };
+const focusInput = (p) => { if (!p) return; if (p.chat) p.chat.focus(); else p.term.focus(); };
+
 const MAX_PANES = 8; // main agents per workspace; subagents an agent runs inside its own pane don't count
 
 // ======================= workspaces =======================
@@ -81,7 +85,7 @@ function wake(ws) {
   if (!ws || !ws.dormant) return;
   const d = ws.dormant;
   ws.dormant = null;
-  addPane(ws, { agent: d.agent, cwd: d.cwd, resume: d.id, sessionId: d.agent === 'claude' ? d.id : '', chatName: shorten(d.title || '') });
+  addPane(ws, { agent: d.agent, cwd: d.cwd, resume: d.id, sessionId: d.agent === 'claude' ? d.id : '', chatName: shorten(d.title || ''), view: store.get('defaultView', 'terminal') });
 }
 
 function selectWs(ws, pick) { // pick: the pane to focus (else the last focused one in that workspace)
@@ -93,7 +97,7 @@ function selectWs(ws, pick) { // pick: the pane to focus (else the last focused 
   $('#empty').classList.toggle('on', !ws);
   if (ws) {
     const p = pick && ws.panes.includes(pick) ? pick : ws.panes.includes(focusedPane) ? focusedPane : ws.panes[0];
-    if (p) { focusPane(p); setTimeout(() => { p.fit.fit(); p.term.focus(); }); }
+    if (p) { focusPane(p); setTimeout(() => { p.fit.fit(); focusInput(p); }); }
     else ws.launcher && ws.launcher.focus();
   }
   renderTabs();
@@ -154,7 +158,7 @@ function layoutWs(ws) {
 function refitSoon(ws, shown) {
   requestAnimationFrame(() => {
     for (const p of shown || ws.panes) { if (!p.remote) try { p.fit.fit(); } catch { /* hidden */ } p.term.refresh(0, p.term.rows - 1); }
-    if (focusedPane && focusedPane.ws === ws && ws === activeWs && !renaming) focusedPane.term.focus();
+    if (focusedPane && focusedPane.ws === ws && ws === activeWs && !renaming) focusInput(focusedPane);
   });
 }
 
@@ -317,7 +321,14 @@ function showLauncher(ws, asSplit) {
   change.onclick = async () => { const f = await window.pty.pickFolder(ws.launchCwd); if (f) setDir(f); else L.focus(); };
   const pinBtn = el('button', 'btn');
   pinBtn.onclick = () => { const p = pinnedDirs(); savePinned(p.includes(ws.launchCwd) ? p.filter((d) => d !== ws.launchCwd) : [...p, ws.launchCwd]); drawFolders(); L.focus(); };
-  dir.append(el('span', 'micro', 'dir'), pathEl, pinBtn, change);
+  // how Claude Code and Codex open: the terminal (CLI) or the chat view (app)
+  const viewBtn = el('button', 'btn');
+  const drawView = () => { viewBtn.textContent = store.get('defaultView', 'terminal') === 'chat' ? 'View: Chat' : 'View: Terminal'; };
+  viewBtn.title = 'Open Claude Code and Codex as a terminal or as a chat app (switch any pane later from its header)';
+  viewBtn.onclick = () => { store.set('defaultView', store.get('defaultView', 'terminal') === 'chat' ? 'terminal' : 'chat'); drawView(); L.focus(); };
+  drawView();
+  if (window.ArkChat) dir.append(el('span', 'micro', 'dir'), pathEl, viewBtn, pinBtn, change);
+  else dir.append(el('span', 'micro', 'dir'), pathEl, pinBtn, change);
 
   // folders: pinned (drag to reorder), recent, most used
   const folders = el('div', 'folders');
@@ -373,7 +384,7 @@ function showLauncher(ws, asSplit) {
     const cwd = a.custom && a.cwd ? a.cwd : ws.launchCwd; // your agent's own folder, if you gave it one
     remember(cwd);
     if (!ws.panes.length) ws.project = cwd; // the first agent's folder decides the project
-    if (has) addPane(ws, { agent: a.id, cwd });
+    if (has) addPane(ws, { agent: a.id, cwd, view: store.get('defaultView', 'terminal') });
     else addPane(ws, { agent: 'shell', cwd, run: a.install, note: 'Installing ' + a.name });
   }
   L.onkeydown = (e) => {
@@ -394,7 +405,7 @@ function closeLauncher(ws) {
   if (!ws.panes.length) return closeWorkspace(ws);
   const p = ws.panes.includes(focusedPane) ? focusedPane : ws.panes[0];
   focusPane(p);
-  p.term.focus();
+  focusInput(p);
   renderTabs();
 }
 
@@ -485,7 +496,8 @@ function remember(dir) {
 }
 
 // ======================= panes =======================
-async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, sessionId, armed, prompt, name, spawnedBy, n, chatName }) {
+async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, sessionId, armed, prompt, name, spawnedBy, n, chatName, view }) {
+  const asChat = view === 'chat' && !run && window.ArkChat && ArkChat.supports(agent); // chat view: Claude Code / Codex only
   const a = agentById(agent);
   const box = el('div', 'pane');
   box.style.setProperty('--c', a.color);
@@ -514,19 +526,27 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
   fit.fit();
   if (restore) term.write(restore + '\r\n\x1b[0m\x1b[2m──── restored ' + new Date().toLocaleString() + ' ────\x1b[0m\r\n');
   if (!run && a.custom) run = a.cmd; // your own agent: type its command (also when a saved workspace restores it)
-  const r = await window.pty.create({ cols: term.cols, rows: term.rows, cwd, agent, run, resume, prompt });
+  const r = asChat ? await window.pty.chatOpen(cwd) : await window.pty.create({ cols: term.cols, rows: term.rows, cwd, agent, run, resume, prompt });
   const pane = {
     ptyId: r.id, n: n || ws.nextN, id: host.hostName + ':' + pairingTag() + ':' + r.id, ws, term, fit, ser, el: box, ph, remote: null,
     agent: a.id, title: folderName(r.cwd), cwd: r.cwd, branch: null, label: name || '',
     status: 'idle', note: note || '', attention: false, tail: [], buf: '', pending: '',
     sessionId: sessionId || '', armed: !!armed, spawnedBy: spawnedBy || null, lastPrompt: '', typed: '', chatName: chatName || '',
+    view: asChat ? 'chat' : 'terminal',
   };
   ws.nextN = Math.max(ws.nextN, pane.n) + 1;
   panes.set(r.id, pane);
   ws.panes.push(pane);
+  if (asChat) { // the terminal stays hidden as a plain-text mirror; the chat UI is what you see
+    box.classList.add('chatmode');
+    const sid = typeof resume === 'string' && resume ? resume : sessionId || '';
+    pane.chat = ArkChat.create(pane, { agent: a.id, cwd: r.cwd, resume: sid });
+    box.append(pane.chat.el);
+    pane.armed = true;
+  }
 
   term.onData((d) => {
-    window.pty.write(pane.ptyId, d);
+    ptyWrite(pane.ptyId, d);
     trackTyping(pane, d);
     if (d.includes('\r')) pane.armed = true; // first prompt submitted: activity now means the agent is working
     if (pane.status === 'input') setStatus(pane, 'idle', '');
@@ -565,8 +585,9 @@ async function addPane(ws, { agent = 'shell', cwd, run, note, resume, restore, s
   ph.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) toggleZoom(pane); });
   setCwd(pane, r.cwd);
   renderPaneHead(pane);
-  if (!spawnedBy) { focusPane(pane); term.focus(); } // agent-opened panes never steal your cursor
-  if (prompt) {
+  if (!spawnedBy) { focusPane(pane); focusInput(pane); } // agent-opened panes never steal your cursor
+  if (prompt && pane.chat) pane.chat.send(prompt, []);
+  else if (prompt) {
     pane.lastPrompt = prompt;
     learnName(pane, prompt, false);
     if (!r.promptSent) pasteWhenReady(pane, prompt); // agents without a prompt argument get it typed in once ready
@@ -600,7 +621,7 @@ function pasteWhenReady(p, text) {
     if (Date.now() - started < 4000) { quietT = setTimeout(fire, 4000 - (Date.now() - started)); return; }
     p.onOutput = null;
     p.term.paste(text);
-    setTimeout(() => window.pty.write(p.ptyId, '\r'), 150);
+    setTimeout(() => ptyWrite(p.ptyId, '\r'), 150);
   };
   const check = () => {
     clearTimeout(quietT);
@@ -634,6 +655,12 @@ function renderPaneHead(p) {
   else if (p.ws.zoom === p && p.ws.panes.length > 1) p.ph.append(el('span', 'phone', 'zoom · ' + p.ws.panes.length + ' panes'));
   const tools = el('span', 'tools');
   tools.append(el('span', 'status ' + cls, ''));
+  if (window.ArkChat && ArkChat.supports(p.agent)) { // same session, other view
+    const v = el('button', 'pb vsw', p.view === 'chat' ? 'Terminal' : 'Chat');
+    v.title = p.view === 'chat' ? 'Show this chat as the terminal (CLI)' : 'Show this chat as an app (messages, files, previews)';
+    v.onclick = (e) => { e.stopPropagation(); switchView(p); };
+    tools.append(v);
+  }
   const z = el('button', 'pb', null);
   z.title = (p.ws.zoom === p ? 'Back to grid' : 'Zoom') + '  Ctrl+Shift+Enter';
   z.append(UI.icon('zoom'));
@@ -646,6 +673,28 @@ function renderPaneHead(p) {
   p.ph.append(tools);
   p.el.classList.toggle('input', p.status === 'input');
   p.el.classList.toggle('remote', !!p.remote);
+}
+
+// Terminal <-> Chat: open the same session in the other view at the same spot, then close the old pane.
+async function switchView(p) {
+  if (p.status === 'running' || (p.chat && p.chat.running)) { flashNote(p.ws, 'It’s working on something. Let it finish (or stop it), then switch.'); return; }
+  const ws = p.ws;
+  const to = p.view === 'chat' ? 'terminal' : 'chat';
+  let sid = p.chat ? p.chat.sessionId : p.sessionId;
+  if (!sid && p.agent === 'codex') { // terminal Codex doesn't report its session: take the newest one in this folder
+    try { const h = await window.pty.historyList(); sid = (h.find((s) => s.agent === 'codex' && projKey(s.cwd) === projKey(p.cwd)) || {}).id || ''; } catch { /* new chat */ }
+  }
+  const idx = ws.panes.indexOf(p);
+  const np = await addPane(ws, { agent: p.agent, cwd: p.cwd, view: to, resume: sid || (to === 'terminal' && p.armed ? true : ''),
+    sessionId: p.agent === 'claude' ? sid : '', n: p.n, name: p.label, chatName: p.chatName });
+  np.lastPrompt = p.lastPrompt;
+  ws.panes.splice(ws.panes.indexOf(np), 1);
+  ws.panes.splice(idx, 0, np);
+  closePane(p);
+  layoutWs(ws);
+  focusPane(np);
+  focusInput(np);
+  if (to === 'chat') store.set('defaultView', 'chat'); else store.set('defaultView', 'terminal'); // new Claude/Codex panes follow your last choice
 }
 
 // Mouse close: a pane with a live agent needs a second click within 3s.
@@ -683,7 +732,10 @@ function releaseRemote(p) {
   announce();
 }
 
-function closePane(pane) { window.pty.kill(pane.ptyId); }
+function closePane(pane) {
+  if (pane.chat) { pane.chat.close(); dropPane(pane.ptyId); return; }
+  window.pty.kill(pane.ptyId);
+}
 
 window.pty.onData((id, d) => {
   const p = panes.get(id);
@@ -707,7 +759,8 @@ window.pty.onData((id, d) => {
   }
 });
 
-window.pty.onExit((id) => {
+window.pty.onExit((id) => dropPane(id));
+function dropPane(id) {
   const p = panes.get(id);
   if (!p) return;
   panes.delete(id);
@@ -717,10 +770,10 @@ window.pty.onExit((id) => {
   ws.panes = ws.panes.filter((x) => x !== p);
   if (ws.panes.length) layoutWs(ws); // re-tile the remaining panes
   if (!ws.panes.length && !ws.launcher) closeWorkspace(ws);
-  else if (focusedPane === p && ws.panes[0]) { focusPane(ws.panes[0]); ws.panes[0].term.focus(); }
+  else if (focusedPane === p && ws.panes[0]) { focusPane(ws.panes[0]); focusInput(ws.panes[0]); }
   renderTabs();
   announce();
-});
+}
 
 window.pty.onAgent((id, ev, msg, session, prompt) => {
   const p = panes.get(id);
@@ -758,7 +811,7 @@ function setStatus(p, status, note, quiet) {
       p.attention = true;
       window.pty.flash();
       const n = new Notification(title, { body });
-      n.onclick = () => { selectWs(p.ws); focusPane(p); p.term.focus(); };
+      n.onclick = () => { selectWs(p.ws); focusPane(p); focusInput(p); };
     }
     rc('notify', { id: p.id, title, body, status });
   }
@@ -1255,13 +1308,14 @@ window.addEventListener('drop', (e) => {
   const box = e.target.closest && e.target.closest('.pane');
   const p = box && [...panes.values()].find((x) => x.el === box);
   const files = [...(e.dataTransfer.files || [])].map((f) => window.pty.filePath(f)).filter(Boolean);
-  if (p && files.length) { p.term.paste(quotePaths(files)); focusPane(p); p.term.focus(); }
+  if (p && files.length) { p.term.paste(quotePaths(files)); focusPane(p); focusInput(p); }
 });
 // The Tauri build hands over dropped files as paths plus the drop point instead of DOM drop events.
 if (window.pty.onDrop) window.pty.onDrop((paths, x, y) => {
   const box = document.elementFromPoint(x, y)?.closest('.pane');
   const p = box && [...panes.values()].find((q) => q.el === box);
-  if (p) { p.term.paste(quotePaths(paths)); focusPane(p); p.term.focus(); }
+  if (p && p.chat) { p.chat.attach(paths); focusPane(p); return; } // chat: dropped files become attachments
+  if (p) { p.term.paste(quotePaths(paths)); focusPane(p); focusInput(p); }
 });
 function copySel(p) {
   const s = p.term.getSelection();
@@ -1290,7 +1344,7 @@ function focusDir(dir) {
     const score = along + across * 2;
     if (!best || score < best.score) best = { p, score };
   }
-  if (best) { focusPane(best.p); best.p.term.focus(); }
+  if (best) { focusPane(best.p); focusInput(best.p); }
 }
 
 // Zen: only the panes, nothing else. A pane that needs input still shows its red border.
@@ -1426,7 +1480,7 @@ function announce() {
 const byRcId = (id) => [...panes.values()].find((p) => p.id === id);
 const rcHandlers = {
   hello: ({ device }) => { phones[device || 'phone'] = Date.now(); renderRemote(); announce(); if (settingsTab === 'pairing') renderSettings(); },
-  in: ({ id, data }) => { const p = byRcId(id); if (p) { window.pty.write(p.ptyId, data); if (p.status === 'input') setStatus(p, 'idle', ''); } },
+  in: ({ id, data }) => { const p = byRcId(id); if (p) { ptyWrite(p.ptyId, data); if (p.status === 'input') setStatus(p, 'idle', ''); } },
   snapreq: ({ id }) => { const p = byRcId(id); if (p) ArkRC.send(pairing.topic, 'snap', { id, data: p.ser.serialize({ scrollback: 300 }) }); },
   resize: ({ id, cols, rows, release }) => {
     const p = byRcId(id);
@@ -1499,7 +1553,7 @@ function askAllow(ws, caller, what) {
     const done = (ok) => {
       bar.remove();
       if (ok) { ws.allowAgents = true; scheduleSave(); }
-      if (focusedPane) focusedPane.term.focus(); // hand the keyboard straight back to your pane
+      if (focusedPane) focusInput(focusedPane); // hand the keyboard straight back to your pane
       resolve(ok);
     };
     yes.onclick = () => done(true);
@@ -1549,7 +1603,7 @@ const API = {
     // agents get a label so they know another agent is talking; a shell gets the bare command
     const body = String(text).slice(0, 8000);
     t.term.paste(t.agent === 'shell' ? body : `[from pane ${caller.n}] ${body}`);
-    if (enter !== false) setTimeout(() => window.pty.write(t.ptyId, '\r'), 150);
+    if (enter !== false) setTimeout(() => ptyWrite(t.ptyId, '\r'), 150);
     return { n: t.n };
   },
 
@@ -1617,7 +1671,7 @@ async function openSettings(tab) {
 function closeSettings() {
   $('#settings').classList.remove('on');
   settingsTab = null;
-  focusedPane && focusedPane.term.focus();
+  focusedPane && focusInput(focusedPane);
 }
 $('#sclose').onclick = closeSettings;
 
@@ -2101,7 +2155,8 @@ function snapshotState() {
       panes: ws.panes.map((p) => {
         let scroll = '';
         try { scroll = p.ser.serialize({ scrollback: SAVE_SCROLLBACK }).slice(-200000); } catch { /* disposed */ }
-        return { agent: p.agent, cwd: p.cwd, sessionId: p.sessionId, armed: p.armed, scroll, n: p.n, label: p.label, spawnedBy: p.spawnedBy, lastPrompt: p.lastPrompt, chatName: p.chatName };
+        const sid = p.chat ? p.chat.sessionId : p.sessionId;
+        return { agent: p.agent, cwd: p.cwd, sessionId: sid, armed: p.armed, scroll: p.chat ? '' : scroll, n: p.n, label: p.label, spawnedBy: p.spawnedBy, lastPrompt: p.lastPrompt, chatName: p.chatName, view: p.view };
       }),
     })),
   });
@@ -2124,8 +2179,9 @@ async function restoreState(st) {
     if (w.dormant) { ws.dormant = w.dormant; continue; } // imported chat, still not opened
     for (const p of w.panes) {
       // Claude: reopen the exact chat by id, or its latest one in that folder; Codex: its last session
-      const resume = p.agent === 'claude' ? (p.sessionId || p.armed) : p.agent === 'codex' ? p.armed : false;
-      const np = await addPane(ws, { agent: p.agent, cwd: p.cwd, resume, restore: p.scroll, sessionId: p.sessionId, armed: p.armed, n: p.n, name: p.label, spawnedBy: p.spawnedBy });
+      // (a chat pane resumes its session id; Codex chat ids are kept in sessionId too)
+      const resume = p.view === 'chat' ? (p.sessionId || '') : p.agent === 'claude' ? (p.sessionId || p.armed) : p.agent === 'codex' ? p.armed : false;
+      const np = await addPane(ws, { agent: p.agent, cwd: p.cwd, resume, restore: p.scroll, sessionId: p.sessionId, armed: p.armed, n: p.n, name: p.label, spawnedBy: p.spawnedBy, view: p.view });
       np.lastPrompt = p.lastPrompt || '';
       np.chatName = p.chatName || '';
       // older saves had no chat names: a resumed Claude chat takes its real title from its session file
@@ -2155,4 +2211,56 @@ async function restoreState(st) {
   hist = await window.pty.historyList();
   const n = importChats(hist); // new chats since last launch (all of them on first launch)
   if (n) toast(n + ' Claude / Codex chats imported to the sidebar');
+  if (window.pty.updateCheck) { setTimeout(checkUpdate, 5000); setInterval(checkUpdate, 6 * 3600e3); }
 })();
+
+// ======================= updates =======================
+// A banner above the footer: new version -> Download -> Restart to install (silent installer, ArkMax reopens).
+let upd = null; // {version, url, page, notes, state: 'new'|'downloading'|'ready'|'failed', path, err}
+async function checkUpdate() {
+  if (upd && upd.state !== 'new') return; // already downloading or ready
+  let r;
+  try { r = await window.pty.updateCheck(); } catch { return; } // offline: try again next time
+  if (!r.available || store.get('updSkip', '') === r.version) return;
+  upd = { ...r, state: 'new' };
+  renderUpdate();
+}
+async function downloadUpdate() {
+  upd.state = 'downloading'; renderUpdate();
+  try { upd.path = await window.pty.updateDownload(upd.url); upd.state = 'ready'; }
+  catch (e) { upd.state = 'failed'; upd.err = String(e); }
+  renderUpdate();
+}
+async function installUpdate() {
+  try { await window.pty.updateInstall(upd.path); }
+  catch (e) { upd.state = 'failed'; upd.err = String(e); renderUpdate(); return; }
+  window.pty.quit(); // saves the workspaces, then exits; the installer starts a few seconds later
+}
+function renderUpdate() {
+  const box = $('#upd');
+  box.hidden = !upd;
+  if (!upd) return;
+  const btn = (label, fn, solid) => { const b = document.createElement('button'); b.className = 'btn' + (solid ? ' solid' : ''); b.textContent = label; b.onclick = fn; return b; };
+  const head = document.createElement('div'); head.className = 'uh micro';
+  const sub = document.createElement('div'); sub.className = 'us';
+  const row = document.createElement('div'); row.className = 'ub';
+  const notes = btn("What's new", () => window.pty.openUrl(upd.page));
+  if (upd.state === 'new') {
+    head.textContent = 'Update available · v' + upd.version;
+    sub.textContent = 'You have v' + upd.current + '. Your workspaces and settings are kept.';
+    row.append(btn('Download', downloadUpdate, true), notes, btn('Skip', () => { store.set('updSkip', upd.version); upd = null; renderUpdate(); }));
+  } else if (upd.state === 'downloading') {
+    head.textContent = 'Downloading v' + upd.version + '…';
+    sub.textContent = 'Keep working. This takes a few seconds.';
+    row.append(notes);
+  } else if (upd.state === 'ready') {
+    head.textContent = 'v' + upd.version + ' is ready';
+    sub.textContent = 'Restart to install. Running agents stop; your workspaces reopen.';
+    row.append(btn('Restart to install', installUpdate, true), btn('Later', () => { box.hidden = true; }));
+  } else {
+    head.textContent = 'Update failed';
+    sub.textContent = (upd.err || '').slice(0, 140);
+    row.append(btn('Retry', downloadUpdate, true), btn('Download page', () => window.pty.openUrl(upd.page)));
+  }
+  box.replaceChildren(head, sub, row);
+}
