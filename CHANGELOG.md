@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 (2026-12-08)
+
+- Fixed: imported Claude chats showing up as "Claude Code · time" instead of their name. ArkMax now reads the
+  newest title from the end of the chat file (including the title Claude generates), and chats already in the
+  sidebar without a name get it on the next launch. Names you set yourself are kept.
+
 ## 1.0.1 (2026-12-08)
 
 - **+ menu in chat:** **Add files or photos** (also Ctrl+U), **Add folder**, **Slash commands**, and **Plugins**, a

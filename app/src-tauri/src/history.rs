@@ -34,6 +34,32 @@ fn head_lines(file: &Path) -> Vec<String> {
     lines
 }
 
+// Claude Code keeps appending custom-title / ai-title lines, so the latest ones sit at the end of the file.
+fn tail_lines(file: &Path) -> Vec<String> {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut f) = fs::File::open(file) else { return vec![] };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let from = len.saturating_sub(65536);
+    let mut buf = Vec::new();
+    if f.seek(SeekFrom::Start(from)).and_then(|_| f.read_to_end(&mut buf)).is_err() { return vec![]; }
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+    if from > 0 && !lines.is_empty() { lines.remove(0); } // the first one may be cut off
+    lines
+}
+
+// (custom, ai): the newest title lines of each kind
+fn titles_in(lines: &[String]) -> (String, String) {
+    let (mut custom, mut ai) = (String::new(), String::new());
+    for l in lines {
+        if !l.contains("Title\"") { continue; }
+        let Ok(o) = serde_json::from_str::<Value>(l) else { continue };
+        if !sv(&o, "customTitle").is_empty() { custom = sv(&o, "customTitle").into(); }
+        if !sv(&o, "aiTitle").is_empty() { ai = sv(&o, "aiTitle").into(); }
+    }
+    (custom, ai)
+}
+
 // What the person typed: apps inject context ahead of it, so take the last text block / last paragraph.
 pub fn text_of(c: &Value) -> String {
     let parts: Vec<String> = match c {
@@ -69,11 +95,15 @@ fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
 fn sv<'a>(o: &'a Value, k: &str) -> &'a str { o.get(k).and_then(Value::as_str).unwrap_or("") }
 
 fn claude_session(file: &Path) -> Value {
-    let (mut cwd, mut first, mut summary, mut custom, mut started, mut branch) = (String::new(), String::new(), String::new(), String::new(), String::new(), String::new());
-    for l in head_lines(file) {
+    let (mut cwd, mut first, mut summary, mut started, mut branch) = (String::new(), String::new(), String::new(), String::new(), String::new());
+    let head = head_lines(file);
+    let (hc, ha) = titles_in(&head);
+    let (tc, ta) = titles_in(&tail_lines(file));
+    let pick = |a: String, b: String| if a.is_empty() { b } else { a };
+    let (custom, ai) = (pick(tc, hc), pick(ta, ha));
+    for l in head {
         let Ok(o) = serde_json::from_str::<Value>(&l) else { continue };
         if sv(&o, "type") == "summary" && !sv(&o, "summary").is_empty() { summary = sv(&o, "summary").into(); }
-        if !sv(&o, "customTitle").is_empty() { custom = sv(&o, "customTitle").into(); }
         if cwd.is_empty() { cwd = sv(&o, "cwd").into(); }
         let gb = sv(&o, "gitBranch");
         if branch.is_empty() && !gb.is_empty() && gb != "HEAD" { branch = gb.into(); }
@@ -87,7 +117,7 @@ fn claude_session(file: &Path) -> Value {
         }
     }
     let (updated, size) = mtime_ms(file);
-    let title = [custom, summary, first].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
+    let title = [custom, ai, summary, first].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
     json!({ "agent": "claude", "id": file.file_stem().unwrap_or_default().to_string_lossy(), "cwd": cwd, "branch": branch,
         "title": cut(&title, 140), "started": started, "updated": updated, "size": size })
 }
@@ -374,6 +404,24 @@ mod tests {
         let (n, d) = frontmatter("---\nname: demo\ndescription: >\n  first line\n  second\n---\nbody").unwrap();
         assert_eq!(n, "demo");
         assert_eq!(d, "first line second");
+    }
+    #[test]
+    fn finds_the_title_at_the_end_of_a_long_chat() {
+        let dir = std::env::temp_dir().join(format!("ark-title-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("s.jsonl");
+        let big = format!(r#"{{"type":"user","cwd":"C:\\p","message":{{"content":"{}"}}}}"#, "x".repeat(200_000));
+        let mut body = big + "\n";
+        for _ in 0..50 { body += &format!(r#"{{"type":"assistant","message":{{"content":"{}"}}}}"#, "y".repeat(5000)); body += "\n"; }
+        body += r#"{"type":"ai-title","aiTitle":"Return allocation limit","sessionId":"s"}"#;
+        body += "\n";
+        std::fs::write(&f, body).unwrap();
+        assert_eq!(sv(&claude_session(&f), "title"), "Return allocation limit");
+        std::fs::write(&f, r#"{"type":"ai-title","aiTitle":"ai"}
+{"type":"custom-title","customTitle":"mine"}
+"#).unwrap();
+        assert_eq!(sv(&claude_session(&f), "title"), "mine"); // a rename beats the generated title
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn spots_no_folder_chats() {

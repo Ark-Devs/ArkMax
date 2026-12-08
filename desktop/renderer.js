@@ -1975,7 +1975,17 @@ function importChats(list, force) {
   }
   store.set('imported', [...seen]);
   saveProj();
-  if (fresh.length) { renderTabs(); scheduleSave(); }
+  // chats imported before their title was readable: name them now (a rename by the user is kept)
+  const byId = new Map(list.map((s) => [s.id, s]));
+  let named = 0;
+  for (const w of workspaces) {
+    const s = w.dormant && !w.dormant.title && byId.get(w.dormant.id);
+    if (!s || !s.title) continue;
+    w.dormant.title = s.title;
+    if (!w.custom) w.auto = shorten(s.title);
+    named++;
+  }
+  if (fresh.length || named) { renderTabs(); scheduleSave(); }
   return fresh.length;
 }
 const notImported = () => (hist || []).filter((s) => ![...panes.values()].some((p) => p.sessionId === s.id) && !workspaces.some((w) => w.dormant && w.dormant.id === s.id));
