@@ -144,6 +144,7 @@
   .tab input { width: 100%; height: 20px; border: 1px solid var(--fg); background: var(--bg); color: var(--fg); font: 800 13px var(--font-mono); padding: 0 4px; outline: none; }
 
   /* update available: banner above the sidebar footer */
+#upd[hidden] { display: none; }
 #upd { border-top: 2px solid var(--amber); background: var(--panel); padding: 12px 16px; display: grid; gap: 8px; }
 #upd .uh { display: flex; align-items: center; justify-content: flex-start; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
 #upd .uh::before { content: ""; width: 8px; height: 8px; background: var(--amber); flex: none; }
@@ -263,12 +264,41 @@
   .aform.inset { margin: 0 40px 24px; max-width: 720px; }
   /* ---------- chat view (chat.js) ---------- */
   .pane.chatmode .tb { display: none; }
-  .chat { flex: 1; min-height: 0; display: grid; grid-template-rows: auto 1fr auto; position: relative; background: var(--bg); }
-  .chat .cbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-  .chat .cbar select { height: 26px; padding: 0 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-size: 11px; }
-  .chat .csess { margin-left: auto; text-transform: none; letter-spacing: 0; }
-  .chat .cbtn { height: 26px; padding: 0 10px; border: 1px solid var(--line); background: transparent; color: var(--dim); font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-  .chat .cbtn:hover, .chat .cbtn.on { color: var(--fg); border-color: var(--fg); }
+  .chat { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr auto; position: relative; background: var(--bg); }
+  /* footer under the composer: model · effort, mode, session, files */
+  .chat .cfoot { display: flex; align-items: center; gap: 4px; margin: -2px 0 -4px; }
+  .chat .cpick { height: 24px; padding: 0 8px; border: 1px solid transparent; background: transparent; color: var(--dim); font: inherit; font-size: 11px; display: inline-flex; align-items: center; gap: 6px; }
+  .chat .cpick::after { content: '▾'; font-size: 9px; color: var(--faint); }
+  .chat .cpick:hover, .chat .cpick.on { color: var(--fg); border-color: var(--line); background: var(--panel); }
+  .chat .cfiles-btn { text-transform: uppercase; letter-spacing: .06em; }
+  .chat .cfiles-btn::after { content: none; }
+  .chat .csess { margin-left: auto; margin-right: 4px; color: var(--faint); text-transform: none; letter-spacing: 0; }
+  /* popover menus (model, effort, mode) */
+  .chat .cmenu { position: absolute; z-index: 8; min-width: 220px; max-width: 360px; max-height: 70%; overflow: visible; padding: 6px; background: var(--panel); border: 1px solid var(--fg); box-shadow: 6px 6px 0 rgba(0,0,0,.45); display: grid; gap: 1px; }
+  .chat .cmenu.wide { width: 320px; }
+  .chat .cmenu .cside { left: calc(100% + 6px); bottom: 0; width: 260px; max-height: 60vh; overflow: auto; }
+  .chat .cmh { padding: 6px 10px 4px; color: var(--faint); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+  .chat .cmh.wrap { text-transform: none; letter-spacing: 0; font-size: 11px; color: var(--dim); line-height: 1.45; padding-bottom: 8px; }
+  .chat .cmsep { height: 1px; background: var(--line); margin: 4px 2px; }
+  .chat .cmi { display: grid; gap: 2px; padding: 7px 10px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .chat .cmi:hover { background: var(--panel-2); }
+  .chat .cmt { display: flex; align-items: center; gap: 8px; }
+  .chat .cml { font-weight: 700; }
+  .chat .cmi.on .cml::after { content: '  ✓'; color: var(--c); }
+  .chat .cmv { margin-left: auto; color: var(--dim); }
+  .chat .cmb { padding: 1px 6px; border: 1px solid var(--line); color: var(--dim); font-size: 10px; }
+  .chat .cmb.warn { border-color: var(--amber); color: var(--amber); }
+  .chat .cmd { color: var(--dim); font-size: 11px; line-height: 1.4; }
+  /* slash command list above the composer */
+  .chat .cslash { display: none; max-height: 280px; overflow: auto; border: 1px solid var(--fg); background: var(--panel); }
+  .chat .cslash.on { display: block; }
+  .chat .csl { display: flex; align-items: baseline; gap: 12px; padding: 6px 12px; cursor: pointer; font-size: 12px; }
+  .chat .csl.on { background: var(--fg); color: var(--bg); }
+  .chat .csl.on .csd, .chat .csl.on .csa { color: var(--bg); opacity: .75; }
+  .chat .csl.dim { color: var(--dim); cursor: default; }
+  .chat .csn { flex: none; font-weight: 800; }
+  .chat .csa { font-weight: 400; color: var(--faint); }
+  .chat .csd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
   .chat .cbody { min-height: 0; display: grid; grid-template-columns: 1fr; }
   .chat.files .cbody { grid-template-columns: 1fr 260px; }
   .chat .ct { min-height: 0; overflow: auto; padding: 18px 22px 10px; display: flex; flex-direction: column; gap: 12px; }
@@ -316,6 +346,7 @@
   .chat .cperm .cpw { font-weight: 800; word-break: break-all; }
   .chat .cperm.answered { border-width: 1px; border-color: var(--line); padding: 8px 14px; }
   .chat .cnote { align-self: center; color: var(--dim); font-size: 11px; }
+  .chat .cnote.quiet { color: var(--faint); }
   .chat .cnote.err { align-self: stretch; color: var(--red); border: 1px solid var(--red); padding: 8px 12px; white-space: pre-wrap; }
   .chat .cmeta { color: var(--faint); text-transform: none; letter-spacing: 0; }
   .chat .cdiv { align-self: center; color: var(--faint); }

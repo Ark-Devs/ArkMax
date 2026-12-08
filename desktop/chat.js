@@ -14,14 +14,81 @@
   window.pty.onChatExit((id, code) => views.get(id)?.exit(code));
   window.pty.onChatErr((id, text) => views.get(id)?.stderr(text));
 
+  // [value, label, description]
   const MODES = {
-    claude: [['default', 'Ask before edits'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan only'], ['bypassPermissions', 'Full access']],
-    codex: [['read-only', 'Read only'], ['workspace-write', 'Edit this folder'], ['danger-full-access', 'Full access']],
+    claude: [
+      ['auto', 'Auto', 'Runs what it judges low-risk, blocks the rest, rarely asks'],
+      ['default', 'Manual', 'Asks before edits and most commands'],
+      ['acceptEdits', 'Accept edits', 'Edits project files without asking'],
+      ['plan', 'Plan', 'Explores and presents a plan before editing'],
+      ['bypassPermissions', 'Bypass permissions', 'Runs even risky commands without asking'],
+    ],
+    codex: [
+      ['read-only', 'Read only', 'Reads files and answers, changes nothing'],
+      ['workspace-write', 'Edit this folder', 'Edits files and runs commands inside the project'],
+      ['danger-full-access', 'Full access', 'Anything on this PC, no sandbox'],
+    ],
   };
+  // until Claude reports the models on this account (initialize), and always for Codex
   const MODELS = {
-    claude: [['', 'Default model'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']],
-    codex: [['', 'Default model']],
+    claude: [{ value: '', displayName: 'Default', description: 'Your Claude Code default' }, { value: 'opus', displayName: 'Opus' }, { value: 'sonnet', displayName: 'Sonnet' }, { value: 'haiku', displayName: 'Haiku' }],
+    codex: [{ value: '', displayName: 'Default', description: 'Your Codex default' }],
   };
+  const EFFORT = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra'], ['max', 'Max']];
+  const EFFORT_CODEX = ['low', 'medium', 'high', 'xhigh'];
+
+  // a popover menu over `anchor`, inside `host`: rows {label, desc, badge, warn, on, pick, sub: () => rows, side}
+  function popover(host, anchor, rows, cls) {
+    host.querySelectorAll('.cmenu').forEach((m) => m.remove());
+    const m = el('div', 'cmenu ' + (cls || ''));
+    const close = () => { m.remove(); document.removeEventListener('mousedown', outside, true); };
+    const outside = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+    let side = null;
+    for (const r of rows) {
+      if (r.head) { m.append(el('div', 'cmh', r.head)); continue; }
+      if (r.sep) { m.append(el('div', 'cmsep')); continue; }
+      const it = el('button', 'cmi' + (r.on ? ' on' : ''));
+      const top = el('div', 'cmt');
+      top.append(el('span', 'cml', r.label));
+      if (r.badge) top.append(el('span', 'cmb' + (r.warn ? ' warn' : ''), r.badge));
+      if (r.side) top.append(el('span', 'cmv', r.side));
+      if (r.sub) top.append(el('span', 'cmv', '›'));
+      it.append(top);
+      if (r.desc) it.append(el('div', 'cmd', r.desc));
+      if (r.sub) {
+        const open = () => {
+          side?.remove();
+          side = el('div', 'cmenu cside');
+          if (r.subHead) side.append(el('div', 'cmh wrap', r.subHead));
+          for (const s of r.sub()) {
+            const b = el('button', 'cmi' + (s.on ? ' on' : ''));
+            const t = el('div', 'cmt');
+            t.append(el('span', 'cml', s.label));
+            if (s.badge) t.append(el('span', 'cmb' + (s.warn ? ' warn' : ''), s.badge));
+            b.append(t);
+            b.onclick = () => { close(); s.pick(); };
+            side.append(b);
+          }
+          m.append(side);
+          if (side.getBoundingClientRect().right > host.getBoundingClientRect().right) { side.style.left = 'auto'; side.style.right = 'calc(100% + 6px)'; }
+          side.style.bottom = Math.max(0, m.offsetHeight - it.offsetTop - it.offsetHeight) + 'px';
+        };
+        it.onmouseenter = open;
+        it.onclick = open;
+      } else {
+        it.onmouseenter = () => { side?.remove(); side = null; };
+        it.onclick = () => { close(); r.pick(); };
+      }
+      m.append(it);
+    }
+    host.append(m);
+    const hb = host.getBoundingClientRect();
+    const ab = anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(ab.left - hb.left, hb.width - m.offsetWidth - 8)) + 'px';
+    m.style.bottom = hb.bottom - ab.top + 6 + 'px';
+    setTimeout(() => document.addEventListener('mousedown', outside, true));
+    return m;
+  }
 
   const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -51,6 +118,10 @@
     let sessionId = typeof opts.resume === 'string' ? opts.resume : '';
     let model = opts.model || store.get('chatModel:' + agent, '');
     let mode = opts.mode || store.get('chatMode:' + agent, agent === 'codex' ? 'workspace-write' : 'default');
+    let effort = store.get('chatEffort:' + agent, '');
+    let models = MODELS[agent];
+    let commands = []; // Claude's slash commands and skills: [{name, description, argumentHint}]
+    let stale = false; // model / mode / effort changed: restart Claude before the next message
     let running = false;
     let alive = false; // Claude process running
     let errText = '';
@@ -63,20 +134,52 @@
 
     // ---------- DOM ----------
     const root = el('div', 'chat');
-    const bar = el('div', 'cbar');
-    const sel = (list, value, onchange, title) => {
-      const s = el('select');
-      s.title = title;
-      for (const [v, label] of list) { const o = el('option', null, label); o.value = v; if (v === value) o.selected = true; s.append(o); }
-      s.onchange = () => onchange(s.value);
-      return s;
-    };
-    const modelSel = sel(MODELS[agent], model, (v) => { model = v; store.set('chatModel:' + agent, v); if (agent === 'claude' && alive) restart(); }, 'Model');
-    const modeSel = sel(MODES[agent], mode, (v) => { mode = v; store.set('chatMode:' + agent, v); if (agent === 'claude' && alive) restart(); }, agent === 'codex' ? 'What Codex may do (it does not ask in chat mode)' : 'When Claude asks before acting');
-    const filesBtn = el('button', 'cbtn', 'Files');
+    // footer under the composer: model · effort, mode, session, files
+    const foot = el('div', 'cfoot');
+    const modelBtn = el('button', 'cpick');
+    modelBtn.title = 'Model and effort';
+    const modeBtn = el('button', 'cpick');
+    modeBtn.title = agent === 'codex' ? 'What Codex may do (it does not ask in chat mode)' : 'When Claude asks before acting';
+    const filesBtn = el('button', 'cpick cfiles-btn', 'Files');
     filesBtn.title = 'Project files';
     const sess = el('span', 'micro csess');
-    bar.append(modelSel, modeSel, sess, filesBtn);
+    foot.append(modelBtn, modeBtn, sess, filesBtn);
+    const modelName = () => { const m = models.find((x) => x.value === model) || models.find((x) => x.value === 'default' && !model); return m ? m.displayName.replace(/ \(recommended\)/i, '') : model || 'Default'; };
+    const effortName = () => (EFFORT.find(([v]) => v === effort) || [, ''])[1];
+    const effortLevels = () => {
+      if (agent === 'codex') return EFFORT_CODEX;
+      const m = models.find((x) => x.value === (model || 'default'));
+      return m && m.supportsEffort === false ? [] : (m && m.supportedEffortLevels) || EFFORT.map(([v]) => v);
+    };
+    const drawPicks = () => {
+      modelBtn.textContent = modelName() + (effortName() ? ' · ' + effortName() : '');
+      modeBtn.textContent = (MODES[agent].find(([v]) => v === mode) || MODES[agent][0])[1];
+    };
+    const changed = (what) => {
+      drawPicks();
+      if (agent === 'claude' && alive) { stale = true; if (!running) restart(what); }
+    };
+    modelBtn.onclick = () => {
+      const levels = effortLevels();
+      const row = (m) => ({ label: m.displayName, badge: m.value === 'default' ? String(m.description || '').split(' · ')[0] : '', on: (m.value === 'default' ? '' : m.value) === model || m.value === model, pick: () => { model = m.value === 'default' ? '' : m.value; store.set('chatModel:' + agent, model); if (!effortLevels().includes(effort)) effort = ''; changed('model'); } });
+      // the first five like Claude's app, the rest under "More models"
+      const rows = models.slice(0, 5).map(row);
+      if (models.length > 5) rows.push({ label: 'More models', sub: () => models.slice(5).map(row), side: models.slice(5).some((m) => m.value === model) ? modelName() : '' });
+      if (levels.length) {
+        rows.push({ sep: true }, {
+          label: 'Effort', side: effortName() || 'Default',
+          subHead: 'Higher effort means more thorough answers, but takes longer and uses your limits faster.',
+          sub: () => [{ label: 'Default', on: !effort, pick: () => { effort = ''; store.set('chatEffort:' + agent, ''); changed('effort'); } }]
+            .concat(EFFORT.filter(([v]) => levels.includes(v)).map(([v, label]) => ({ label, on: v === effort, badge: v === 'max' ? 'much more usage' : '', warn: v === 'max', pick: () => { effort = v; store.set('chatEffort:' + agent, v); changed('effort'); } }))),
+        });
+      }
+      popover(root, modelBtn, rows, 'wide');
+    };
+    modeBtn.onclick = () => {
+      const list = MODES[agent].filter(([v]) => v !== 'auto' || !models.length || models.some((m) => m.supportsAutoMode) || agent !== 'claude');
+      popover(root, modeBtn, [{ head: 'Mode' }].concat(list.map(([v, label, desc]) => ({ label, desc, on: v === mode, pick: () => { mode = v; store.set('chatMode:' + agent, v); changed('mode'); } }))), 'wide');
+    };
+    drawPicks();
     const body = el('div', 'cbody');
     const ct = el('div', 'ct');
     const cf = el('div', 'cf');
@@ -91,8 +194,9 @@
     ta.placeholder = 'Message ' + (agent === 'codex' ? 'Codex' : 'Claude') + '…  (Enter to send, Shift+Enter for a new line)';
     const go = el('button', 'csend', 'Send');
     row.append(plus, ta, go);
-    cc.append(atts, row);
-    root.append(bar, body, cc);
+    const slash = el('div', 'cslash');
+    cc.append(slash, atts, row, foot);
+    root.append(body, cc);
     const empty = el('div', 'cempty');
     empty.append(el('div', 'display', agent === 'codex' ? 'Codex' : 'Claude'), el('div', 'micro', 'chat view · ' + UI.shortPath(cwd, host.home)));
     ct.append(empty);
@@ -242,7 +346,13 @@
     function claude(o) {
       if (o.type === 'system' && o.subtype === 'init') {
         if (o.session_id && o.session_id !== sessionId) { sessionId = o.session_id; pane.sessionId = sessionId; showSession(); }
-        if (o.model) modelSel.title = 'Model: ' + o.model;
+        if (o.model) modelBtn.title = 'Model: ' + o.model;
+        return;
+      }
+      if (o.type === 'control_response' && o.response && String(o.response.request_id || '').startsWith('init-')) {
+        const r = o.response.response || {};
+        if (Array.isArray(r.commands) && r.commands.length) { commands = r.commands; if (ta.value.startsWith('/')) drawSlash(); }
+        if (Array.isArray(r.models) && r.models.length) { models = r.models; drawPicks(); }
         return;
       }
       if (o.type === 'system' && o.subtype === 'thinking_tokens') { thinkTokens = o.estimated_tokens || thinkTokens; return; }
@@ -382,15 +492,18 @@
     async function start() {
       if (agent !== 'claude' || alive) return;
       errText = '';
-      await window.pty.chatStartClaude(id, cwd, sessionId, model, mode);
+      await window.pty.chatStartClaude(id, cwd, sessionId, model, mode, effort);
       alive = true;
+      stale = false;
+      // asks for the slash commands, skills and the models this account can use
+      window.pty.chatWrite(id, JSON.stringify({ type: 'control_request', request_id: 'init-' + Date.now(), request: { subtype: 'initialize' } })).catch(() => {});
     }
-    async function restart() {
+    async function restart(what) {
       if (running) return;
       await window.pty.chatStop(id);
       alive = false;
       await start();
-      note('Restarted with ' + (modelSel.selectedOptions[0] || {}).textContent + ' · ' + (modeSel.selectedOptions[0] || {}).textContent);
+      if (what) note(modelBtn.textContent + ' · ' + modeBtn.textContent, 'quiet');
     }
 
     async function blocksFor(files) {
@@ -422,13 +535,14 @@
           const { blocks, other } = await blocksFor(files);
           const t = text + (other.length ? '\n\nAttached files:\n' + other.map((f) => '- ' + f).join('\n') : '');
           const content = [...blocks, ...(t ? [{ type: 'text', text: t }] : [])];
+          if (stale && alive) { await window.pty.chatStop(id); alive = false; }
           if (!alive) await start();
           await window.pty.chatWrite(id, JSON.stringify({ type: 'user', message: { role: 'user', content } }));
         } else {
           const imgs = files.filter((f) => IMG.test(f));
           const other = files.filter((f) => !IMG.test(f));
           const prompt = (text || 'See the attached files.') + (other.length ? '\n\nAttached files:\n' + other.map((f) => '- ' + f).join('\n') : '');
-          await window.pty.chatCodexTurn(id, cwd, sessionId, prompt, imgs, mode);
+          await window.pty.chatCodexTurn(id, cwd, sessionId, prompt, imgs, mode, model, effort);
         }
       } catch (e) {
         note(String(e), 'err');
@@ -472,9 +586,55 @@
       ta.focus();
     }
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 220) + 'px'; };
-    ta.addEventListener('input', grow);
+
+    // slash menu: typing "/name" lists Claude's commands and skills; Up/Down, Tab or Enter picks
+    let hits = [];
+    let hit = 0;
+    function drawSlash() {
+      const m = /^\/(\S*)$/.exec(ta.value);
+      if (!m || agent !== 'claude') { hits = []; slash.classList.remove('on'); return; }
+      const q = m[1].toLowerCase();
+      if (!commands.length) {
+        slash.replaceChildren(el('div', 'csl dim', alive ? 'Loading commands…' : 'Commands load when Claude starts'));
+        slash.classList.add('on');
+        hits = [];
+        return;
+      }
+      const starts = commands.filter((c) => c.name.toLowerCase().startsWith(q));
+      const has = commands.filter((c) => !c.name.toLowerCase().startsWith(q) && (c.name + ' ' + (c.description || '')).toLowerCase().includes(q));
+      const builtinFirst = (a, b) => (a.descriptionEnding ? 1 : 0) - (b.descriptionEnding ? 1 : 0); // skills and plugins carry "(user)" etc.
+      hits = starts.sort(builtinFirst).concat(has.sort(builtinFirst)).slice(0, 50);
+      hit = Math.min(hit, Math.max(0, hits.length - 1));
+      if (!hits.length) { slash.replaceChildren(el('div', 'csl dim', 'No command matches /' + q)); slash.classList.add('on'); return; }
+      slash.replaceChildren(...hits.map((c, i) => {
+        const r = el('div', 'csl' + (i === hit ? ' on' : ''));
+        const name = el('span', 'csn', '/' + c.name);
+        if (c.argumentHint) name.append(el('span', 'csa', ' ' + c.argumentHint));
+        r.append(name, el('span', 'csd', clip(String(c.description || '').replace(/\s*\((user|project|plugin[^)]*)\)\s*$/i, ''), 140)));
+        r.onmousedown = (e) => { e.preventDefault(); hit = i; pickSlash(); };
+        return r;
+      }));
+      slash.classList.add('on');
+      slash.children[hit]?.scrollIntoView({ block: 'nearest' });
+    }
+    function pickSlash() {
+      const c = hits[hit];
+      if (!c) return;
+      ta.value = '/' + c.name + ' ';
+      hits = [];
+      slash.classList.remove('on');
+      grow();
+      ta.focus();
+    }
+    ta.addEventListener('input', () => { grow(); hit = 0; drawSlash(); });
+    ta.addEventListener('blur', () => setTimeout(() => slash.classList.remove('on'), 150));
     ta.addEventListener('keydown', (e) => {
       e.stopPropagation();
+      if (hits.length && slash.classList.contains('on')) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hit = (hit + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; drawSlash(); return; }
+        if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && ta.value.trim() !== '/' + hits[hit].name)) { e.preventDefault(); pickSlash(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); hits = []; slash.classList.remove('on'); return; }
+      }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
       if (e.key === 'Escape' && running) { e.preventDefault(); stop(); }
     });

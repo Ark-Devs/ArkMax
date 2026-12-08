@@ -81,7 +81,7 @@ pub fn chat_open(s: State<'_, Arc<Shared>>, cwd: Option<String>) -> Value {
 
 /// Starts (or restarts) Claude Code for a chat. resume: a session id to continue.
 #[tauri::command]
-pub fn chat_start_claude(app: AppHandle, s: State<'_, Arc<Shared>>, id: u32, cwd: String, resume: Option<String>, model: Option<String>, mode: Option<String>) -> Result<(), String> {
+pub fn chat_start_claude(app: AppHandle, s: State<'_, Arc<Shared>>, id: u32, cwd: String, resume: Option<String>, model: Option<String>, mode: Option<String>, effort: Option<String>) -> Result<(), String> {
     chat_stop(id);
     let mut c = base_command(&s, "claude", id, &cwd);
     c.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "host", "--permission-prompt-tool", "stdio"]);
@@ -90,6 +90,7 @@ pub fn chat_start_claude(app: AppHandle, s: State<'_, Arc<Shared>>, id: u32, cwd
     if let Some(r) = resume.filter(|r| !r.is_empty() && r.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-')) { c.args(["--resume", &r]); }
     if let Some(m) = model.filter(|m| !m.is_empty() && m.chars().all(|ch| ch.is_ascii_alphanumeric() || "-._[]".contains(ch))) { c.args(["--model", &m]); }
     if let Some(m) = mode.filter(|m| ["default", "acceptEdits", "plan", "auto", "bypassPermissions"].contains(&m.as_str())) { c.args(["--permission-mode", &m]); }
+    if let Some(e) = effort.filter(|e| ["low", "medium", "high", "xhigh", "max"].contains(&e.as_str())) { c.args(["--effort", &e]); }
     let mut child = c.spawn().map_err(|e| format!("could not start Claude Code: {e}"))?;
     let stdin = child.stdin.take();
     pump(app, id, child, stdin);
@@ -107,12 +108,15 @@ pub fn chat_write(id: u32, line: String) -> Result<(), String> {
 
 /// One Codex turn: `codex exec --json [-i image]... [resume <thread>] -`, the prompt on stdin.
 #[tauri::command]
-pub fn chat_codex_turn(app: AppHandle, s: State<'_, Arc<Shared>>, id: u32, cwd: String, thread: Option<String>, prompt: String, images: Vec<String>, sandbox: String) -> Result<(), String> {
+pub fn chat_codex_turn(app: AppHandle, s: State<'_, Arc<Shared>>, id: u32, cwd: String, thread: Option<String>, prompt: String, images: Vec<String>, sandbox: String, model: Option<String>, effort: Option<String>) -> Result<(), String> {
     chat_stop(id);
     let sandbox = if ["read-only", "workspace-write", "danger-full-access"].contains(&sandbox.as_str()) { sandbox } else { "workspace-write".into() };
     let mut c = base_command(&s, "codex", id, &cwd);
     c.args(["exec", "--json", "--skip-git-repo-check", "-s", &sandbox, "-c", "approval_policy=\"never\""]);
     c.arg("-c").arg(format!("developer_instructions={}", agents::codex_note_toml()));
+    if let Some(m) = model.filter(|m| !m.is_empty() && m.chars().all(|ch| ch.is_ascii_alphanumeric() || "-._".contains(ch))) { c.args(["-m", &m]); }
+    // Codex tops out at xhigh
+    if let Some(e) = effort.map(|e| if e == "max" { "xhigh".to_string() } else { e }).filter(|e| ["low", "medium", "high", "xhigh"].contains(&e.as_str())) { c.arg("-c").arg(format!("model_reasoning_effort=\"{e}\"")); }
     for img in images.iter().filter(|p| Path::new(p).is_file()) { c.arg("-i").arg(img); }
     if let Some(t) = thread.filter(|t| !t.is_empty() && t.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-')) { c.args(["resume", &t]); }
     c.arg("-");

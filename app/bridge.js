@@ -53,9 +53,9 @@
     skillsExport: () => invoke('skills_export'),
     // chat view
     chatOpen: (cwd) => invoke('chat_open', { cwd: cwd || null }),
-    chatStartClaude: (id, cwd, resume, model, mode) => invoke('chat_start_claude', { id, cwd, resume: resume || null, model: model || null, mode: mode || null }),
+    chatStartClaude: (id, cwd, resume, model, mode, effort) => invoke('chat_start_claude', { id, cwd, resume: resume || null, model: model || null, mode: mode || null, effort: effort || null }),
     chatWrite: (id, line) => invoke('chat_write', { id, line }),
-    chatCodexTurn: (id, cwd, thread, prompt, images, sandbox) => invoke('chat_codex_turn', { id, cwd, thread: thread || null, prompt, images: images || [], sandbox }),
+    chatCodexTurn: (id, cwd, thread, prompt, images, sandbox, model, effort) => invoke('chat_codex_turn', { id, cwd, thread: thread || null, prompt, images: images || [], sandbox, model: model || null, effort: effort || null }),
     chatStop: (id) => invoke('chat_stop', { id }),
     chatClose: (id) => invoke('chat_close', { id }),
     chatHistory: (agent, id) => invoke('chat_history', { agent, id, limit: 300 }),

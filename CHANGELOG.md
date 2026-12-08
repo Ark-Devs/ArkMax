@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.1 (2026-12-08)
+
+- **Slash commands in chat:** type `/` in a Claude chat to list its commands and your skills. Filter as you type,
+  pick with the arrow keys and Tab or Enter, or click. Built-in commands come first.
+- **Model, effort and mode under the message box**, as in Claude's app. The model menu lists the models your Claude
+  account offers (top five, the rest under **More models**). **Effort** (Low, Medium, High, Extra, Max) is in the
+  same menu. Mode adds **Auto**, and every mode says what it does. Codex chats get effort too (up to Extra).
+- Changing model, effort or mode during a reply now applies to the next message instead of being ignored.
+- Fixed: an empty amber strip above the sidebar footer when no update was waiting.
+- Fixed: a "Restarted with…" line overlapping the top of a chat pane.
+
 ## 1.0.0 (2026-12-08) · first stable release
 
 ArkMax is now a Rust app (Tauri 2) with the same UI, plus a chat view for Claude Code and Codex.
