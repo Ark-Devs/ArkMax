@@ -2241,7 +2241,7 @@ function renderUpdate() {
   box.hidden = !upd;
   if (!upd) return;
   const btn = (label, fn, solid) => { const b = document.createElement('button'); b.className = 'btn' + (solid ? ' solid' : ''); b.textContent = label; b.onclick = fn; return b; };
-  const head = document.createElement('div'); head.className = 'uh micro';
+  const head = document.createElement('div'); head.className = 'uh';
   const sub = document.createElement('div'); sub.className = 'us';
   const row = document.createElement('div'); row.className = 'ub';
   const notes = btn("What's new", () => window.pty.openUrl(upd.page));
