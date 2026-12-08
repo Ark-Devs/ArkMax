@@ -289,6 +289,20 @@
   .chat .cmb { padding: 1px 6px; border: 1px solid var(--line); color: var(--dim); font-size: 10px; }
   .chat .cmb.warn { border-color: var(--amber); color: var(--amber); }
   .chat .cmd { color: var(--dim); font-size: 11px; line-height: 1.4; }
+  /* + menu: plugins panel with switches */
+  .chat .cmenu .cside.cplug { width: 320px; max-height: none; overflow: visible; padding: 0; }
+  .chat .cpq { margin: 0; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; font-size: 12px; outline: none; }
+  .chat .cpl { max-height: 300px; overflow: auto; padding: 4px; }
+  .chat .cpr { display: flex; align-items: center; gap: 8px; padding: 7px 8px; cursor: pointer; font-size: 12px; }
+  .chat .cpr:hover { background: var(--panel-2); }
+  .chat .cpn2 { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat .cpm { color: var(--faint); text-transform: none; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat .cpr input { display: none; }
+  .chat .ctog { margin-left: auto; flex: none; width: 30px; height: 16px; border: 1px solid var(--line); background: var(--bg); position: relative; }
+  .chat .ctog::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--faint); transition: left .12s var(--ease); }
+  .chat .cpr input:checked + .ctog { border-color: var(--green); }
+  .chat .cpr input:checked + .ctog::after { left: 16px; background: var(--green); }
+  .chat .cpn { padding: 8px 12px 10px; border-top: 1px solid var(--line); }
   /* slash command list above the composer */
   .chat .cslash { display: none; max-height: 280px; overflow: auto; border: 1px solid var(--fg); background: var(--panel); }
   .chat .cslash.on { display: block; }

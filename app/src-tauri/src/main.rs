@@ -216,7 +216,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             pty::pty_create, pty::pty_write, pty::pty_resize, pty::pty_kill,
             server::api_reply,
-            history::history_list, history::history_title, history::usage_scan, history::inventory,
+            history::history_list, history::history_title, history::usage_scan, history::inventory, history::plugin_set,
             clip::clip_read, clip::clip_write,
             skills::skills_share_status, skills::skills_share, skills::skills_export, skills::skills_import,
             chat::chat_open, chat::chat_start_claude, chat::chat_write, chat::chat_codex_turn, chat::chat_stop, chat::chat_close,

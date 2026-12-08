@@ -52,15 +52,17 @@
       top.append(el('span', 'cml', r.label));
       if (r.badge) top.append(el('span', 'cmb' + (r.warn ? ' warn' : ''), r.badge));
       if (r.side) top.append(el('span', 'cmv', r.side));
-      if (r.sub) top.append(el('span', 'cmv', '›'));
+      if (r.sub || r.panel) top.append(el('span', 'cmv', '›'));
+      if (r.key) top.append(el('span', 'cmv', r.key));
       it.append(top);
       if (r.desc) it.append(el('div', 'cmd', r.desc));
-      if (r.sub) {
+      if (r.sub || r.panel) {
         const open = () => {
           side?.remove();
           side = el('div', 'cmenu cside');
           if (r.subHead) side.append(el('div', 'cmh wrap', r.subHead));
-          for (const s of r.sub()) {
+          if (r.panel) r.panel(side);
+          else for (const s of r.sub()) {
             const b = el('button', 'cmi' + (s.on ? ' on' : ''));
             const t = el('div', 'cmt');
             t.append(el('span', 'cml', s.label));
@@ -70,7 +72,9 @@
             side.append(b);
           }
           m.append(side);
-          if (side.getBoundingClientRect().right > host.getBoundingClientRect().right) { side.style.left = 'auto'; side.style.right = 'calc(100% + 6px)'; }
+          // flip to the left only when it doesn't fit on the right and the left has more room
+          const sr = side.getBoundingClientRect(), hr = host.getBoundingClientRect(), mr = m.getBoundingClientRect();
+          if (sr.right > hr.right && mr.left - hr.left > hr.right - mr.right) { side.style.left = 'auto'; side.style.right = 'calc(100% + 6px)'; }
           side.style.bottom = Math.max(0, m.offsetHeight - it.offsetTop - it.offsetHeight) + 'px';
         };
         it.onmouseenter = open;
@@ -602,7 +606,7 @@
       }
       const starts = commands.filter((c) => c.name.toLowerCase().startsWith(q));
       const has = commands.filter((c) => !c.name.toLowerCase().startsWith(q) && (c.name + ' ' + (c.description || '')).toLowerCase().includes(q));
-      const builtinFirst = (a, b) => (a.descriptionEnding ? 1 : 0) - (b.descriptionEnding ? 1 : 0); // skills and plugins carry "(user)" etc.
+      const builtinFirst = (a, b) => (b.builtin ? 1 : 0) - (a.builtin ? 1 : 0); // Claude's own commands, then plugins and skills
       hits = starts.sort(builtinFirst).concat(has.sort(builtinFirst)).slice(0, 50);
       hit = Math.min(hit, Math.max(0, hits.length - 1));
       if (!hits.length) { slash.replaceChildren(el('div', 'csl dim', 'No command matches /' + q)); slash.classList.add('on'); return; }
@@ -635,6 +639,7 @@
         if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && ta.value.trim() !== '/' + hits[hit].name)) { e.preventDefault(); pickSlash(); return; }
         if (e.key === 'Escape') { e.preventDefault(); hits = []; slash.classList.remove('on'); return; }
       }
+      if (e.key.toLowerCase() === 'u' && e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); addFiles(); return; }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
       if (e.key === 'Escape' && running) { e.preventDefault(); stop(); }
     });
@@ -658,7 +663,51 @@
       send(text, files);
     }
     go.onclick = () => (running ? stop() : submit());
-    plus.onclick = async () => attach(await window.pty.pickFiles(cwd));
+
+    // + menu: files, a folder, slash commands, Claude plugins on/off
+    const addFiles = async () => attach(await window.pty.pickFiles(cwd));
+    const addFolder = async () => { const d = await window.pty.pickFolder(cwd); if (d) attach([d]); };
+    function pluginsPanel(side) {
+      side.classList.add('cplug');
+      const q = el('input', 'cpq');
+      q.placeholder = 'Search plugins';
+      q.spellcheck = false;
+      const list = el('div', 'cpl');
+      side.append(q, list, el('div', 'cmd cpn', 'Applies to Claude Code everywhere. This chat picks it up on your next message.'));
+      let plugins = [];
+      const draw = () => {
+        const f = q.value.trim().toLowerCase();
+        const shown = plugins.filter((p) => !f || (p.name + ' ' + p.marketplace + ' ' + (p.description || '')).toLowerCase().includes(f));
+        list.replaceChildren(...(shown.length ? shown.map((p) => {
+          const r = el('label', 'cpr');
+          r.title = p.description || p.key;
+          const t = el('input');
+          t.type = 'checkbox';
+          t.checked = p.enabled;
+          t.onchange = async () => {
+            try { await window.pty.pluginSet(p.key, t.checked); p.enabled = t.checked; if (agent === 'claude' && alive) stale = true; }
+            catch (e) { t.checked = !t.checked; note(String(e), 'err'); }
+          };
+          r.append(el('span', 'cpn2', p.name), el('span', 'micro cpm', p.marketplace), t, el('span', 'ctog'));
+          return r;
+        }) : [el('div', 'cmd', plugins.length ? 'No plugin matches' : 'No Claude Code plugins installed')]));
+      };
+      q.oninput = draw;
+      list.append(el('div', 'cmd', 'Loading…'));
+      window.pty.inventory().then((inv) => { plugins = inv.plugins || []; draw(); }).catch((e) => list.replaceChildren(el('div', 'cmd', String(e))));
+      setTimeout(() => q.focus());
+    }
+    plus.onclick = () => {
+      const rows = [
+        { label: 'Add files or photos', key: 'Ctrl+U', pick: addFiles },
+        { label: 'Add folder', pick: addFolder },
+      ];
+      if (agent === 'claude') {
+        rows.push({ label: 'Slash commands', pick: () => { ta.value = '/'; ta.focus(); hit = 0; drawSlash(); } });
+        rows.push({ label: 'Plugins', panel: pluginsPanel });
+      }
+      popover(root, plus, rows);
+    };
 
     // ---------- files panel + preview ----------
     let treeDrawn = false;

@@ -2,6 +2,9 @@
 
 ## 1.0.1 (2026-12-08)
 
+- **+ menu in chat:** **Add files or photos** (also Ctrl+U), **Add folder**, **Slash commands**, and **Plugins**, a
+  searchable list of your installed Claude Code plugins with on/off switches. A switch changes `enabledPlugins` in
+  `~/.claude/settings.json` and keeps every other setting as it was.
 - **Slash commands in chat:** type `/` in a Claude chat to list its commands and your skills. Filter as you type,
   pick with the arrow keys and Tab or Enter, or click. Built-in commands come first.
 - **Model, effort and mode under the message box**, as in Claude's app. The model menu lists the models your Claude

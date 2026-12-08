@@ -317,9 +317,52 @@ pub fn inventory() -> Value {
         "codexSkills": skills_in(&PathBuf::from(crate::home()).join(".codex").join("skills")) })
 }
 
+/// Turns an installed Claude Code plugin on or off (enabledPlugins in ~/.claude/settings.json). Every other setting
+/// is kept as it was; a settings file that doesn't parse is left alone.
+#[tauri::command]
+pub fn plugin_set(key: String, on: bool) -> Result<(), String> {
+    let claude = PathBuf::from(crate::home()).join(".claude");
+    let installed = read_json(&claude.join("plugins").join("installed_plugins.json"));
+    if installed.get("plugins").and_then(|p| p.get(&key)).is_none() { return Err(format!("{key} is not installed")); }
+    let path = claude.join("settings.json");
+    set_enabled(&path, &key, on)
+}
+
+fn set_enabled(path: &std::path::Path, key: &str, on: bool) -> Result<(), String> {
+    let mut s: Value = match std::fs::read_to_string(path) {
+        Ok(t) if !t.trim().is_empty() => serde_json::from_str(&t).map_err(|e| format!("settings.json is not valid JSON, left unchanged: {e}"))?,
+        _ => json!({}),
+    };
+    let obj = s.as_object_mut().ok_or("settings.json is not an object")?;
+    let ep = obj.entry("enabledPlugins").or_insert_with(|| json!({}));
+    ep.as_object_mut().ok_or("enabledPlugins is not an object")?.insert(key.to_string(), json!(on));
+    let tmp = path.with_extension("json.arkmax-tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&s).map_err(|e| e.to_string())? + "\n").map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn toggles_a_plugin_and_keeps_other_settings() {
+        let dir = std::env::temp_dir().join(format!("ark-plug-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        std::fs::write(&f, r#"{"model":"opus","enabledPlugins":{"a@m":true},"zeta":1}"#).unwrap();
+        set_enabled(&f, "a@m", false).unwrap();
+        set_enabled(&f, "b@m", true).unwrap();
+        let t = std::fs::read_to_string(&f).unwrap();
+        let v: Value = serde_json::from_str(&t).unwrap();
+        assert_eq!(v["enabledPlugins"]["a@m"], json!(false));
+        assert_eq!(v["enabledPlugins"]["b@m"], json!(true));
+        assert_eq!(v["model"], json!("opus"));
+        assert!(t.find("\"model\"").unwrap() < t.find("\"zeta\"").unwrap() && t.find("\"enabledPlugins\"").unwrap() < t.find("\"zeta\"").unwrap(), "key order kept");
+        std::fs::write(&f, "{ not json").unwrap();
+        assert!(set_enabled(&f, "a@m", true).is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn takes_the_typed_paragraph() {
         let c = json!([{ "type": "text", "text": "<context>x</context>\n\nfix the login bug" }]);
